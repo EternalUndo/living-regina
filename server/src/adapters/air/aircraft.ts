@@ -1,3 +1,4 @@
+import type { CityEvent } from '../../../../shared/model.ts';
 import { defineAdapter, distM, FT, HttpError, MPS_PER_KNOT, ts, type AdapterContext } from '../../core/adapter.ts';
 import { inBounds, type Entity } from '../../../../shared/model.ts';
 import { AIRLINE, CARRIERS, isHeli, privateId, withhold, type Ac } from './_privacy.ts';
@@ -57,7 +58,7 @@ export default defineAdapter({
     // regional pressure setting, from what crews have dialled in, turns pressure altitude into height near the ground
     const qnhs = list.map((a) => a.nav_qnh).filter((q): q is number => !!q && q > 940 && q < 1060 && Math.abs(q - 1013.25) > 0.3).sort((a, b) => a - b);
     const qnh = qnhs.length >= 5 ? qnhs[qnhs.length >> 1] : 1013.25;
-    const out: Entity[] = [], calls: string[] = []; let withheld = 0;
+    const out: Entity[] = [], calls: string[] = [], moves: { a: { hex: string }; rw: { op: 'arr' | 'dep'; rwy: string }; airline: string; t: number }[] = []; let withheld = 0;
     for (const a of list) {
       if (a.lat == null || a.lon == null) continue;
       const ground = a.alt_baro === 'ground', age = a.seen_pos ?? 0;
@@ -74,7 +75,7 @@ export default defineAdapter({
       const heli = isHeli(a);
       if (AIRPORT && !ground && !heli && alt != null && gs != null && a.track != null && vr != null && distM(a.lat, a.lon, AIRPORT.lat, AIRPORT.lon) < 20e3) {
         rw = classify({ lat: a.lat, lon: a.lon, alt, track: a.track, gs, vr });
-        if (rw && airline) log.add(a.hex, rw.op, rw.rwy, t);
+        if (rw && airline && log.add(a.hex, rw.op, rw.rwy, t)) moves.push({ a, rw, airline, t });
       }
       if (airline) calls.push(airline);
       const leg = airline ? route(airline, a.lat, a.lon, rw?.op) : undefined, name = airline && airlineName(airline);
@@ -93,6 +94,22 @@ export default defineAdapter({
       });
     }
     ctx.setEntities(out);
+    // each confirmed takeoff and landing at the city's airport, for City activity: airline flights only, never private aircraft
+    if (AIRPORT && moves.length) {
+      const ev: CityEvent[] = [];
+      for (const m of moves) {
+        const e = out.find((x) => x.id === 'aircraft:' + m.a.hex); if (!e) continue;
+        const dep = m.rw.op === 'dep', other = dep ? e.props.to : e.props.from;
+        ev.push({
+          id: `flight:${m.a.hex}:${m.rw.op}:${Math.floor(m.t / 3600e3)}`, kind: 'flight', source: 'aircraft', basis: 'observed', severity: 1,
+          title: `${dep ? 'Departed' : 'Landing'}: ${e.label}${other ? (dep ? ' to ' : ' from ') + other : ''}`,
+          detail: `${dep ? 'Climbing out from' : 'On final approach to'} runway ${m.rw.rwy} at ${AIRPORT.name ?? AIRPORT.iata}${e.props.typeName ? ` · ${e.props.typeName}` : ''}${other && e.props.routeBasis === 'scheduled' ? ' · route from the published schedule' : ''}.`,
+          lat: AIRPORT.lat, lon: AIRPORT.lon, place: `${AIRPORT.name ?? ''} Airport (${AIRPORT.iata})`.trim(), t: m.t, expires: m.t + 3 * 3600e3,
+          props: { callsign: m.airline, runway: m.rw.rwy, op: m.rw.op, entity: e.id },
+        });
+      }
+      if (ev.length) ctx.upsertEvents(ev);
+    }
     const low = out.filter((e) => inBounds(e.lat, e.lon, 0.2) && (e.alt ?? 0) < 3000).sort((x, y) => distM(x.lat, x.lon, HUB.lat, HUB.lon) - distM(y.lat, y.lon, HUB.lat, HUB.lon));
     warm(ctx, [...low.map((e) => e.props.callsign as string | undefined).filter((c): c is string => !!c), ...calls]);
     const s = log.summary();

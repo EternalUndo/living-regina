@@ -50,7 +50,7 @@ export interface Entity {
 }
 
 export type EventKind =
-  | 'transit-alert' | 'elevator-outage' | 'flight-delay' | 'marine' | 'port-call' | 'bridge'
+  | 'transit-alert' | 'elevator-outage' | 'flight-delay' | 'flight' | 'marine' | 'port-call' | 'bridge'
   | 'traffic' | 'road-closure' | 'construction' | 'crash' | 'parking' | 'snow-emergency' | 'street-cleaning'
   | 'weather-alert' | 'emergency-alert' | 'flood' | 'lightning' | 'air-quality' | 'water-quality' | 'power-outage' | 'water-main'
   | 'crime-report' | 'fire-report' | '311' | 'permit' | 'development' | 'public-meeting' | 'public-works' | 'business'

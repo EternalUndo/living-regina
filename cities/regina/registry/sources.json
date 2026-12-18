@@ -16,8 +16,35 @@
   "license": "Unofficial: the endpoint behind the Transit Live map, not a published API. robots.txt disallows /json/. Owner chose to use it (2026-12-18), first privately, then on the public gis.breakwest.ca/living/ page the same day.",
   "class": "live",
   "status": "integrated",
-  "tested": { "at": "2026-12-18", "result": "HTTP 200, 65 buses with bus number, route, heading, speed" },
+  "tested": {
+   "at": "2026-12-18",
+   "result": "HTTP 200, 65 buses with bus number, route, heading, speed"
+  },
   "limitations": "No per-bus timestamp; no trip, destination or occupancy. Can change without notice.",
   "adapter": "cities/regina/adapters/transit/transitlive.ts"
+ },
+ {
+  "id": "lake-ice",
+  "name": "Wascana Lake ice (estimated)",
+  "provider": "Environment and Climate Change Canada (daily climate data), estimate by this site",
+  "category": "water",
+  "docs": "https://api.weather.gc.ca/collections/climate-daily",
+  "endpoint": "https://api.weather.gc.ca/collections/climate-daily/items",
+  "dataType": "OGC API JSON, daily mean temperature; ice cover estimated from freezing degree-days",
+  "coverage": "Regina International (4016566), Regina RCS (4016699) as backup",
+  "auth": "none",
+  "pricing": "free",
+  "rateLimit": "not published; polled every 3 h",
+  "updateFrequency": "daily",
+  "observedLatency": "about 1 day",
+  "license": "Environment and Climate Change Canada data, Open Government Licence - Canada",
+  "class": "live",
+  "status": "integrated",
+  "tested": {
+   "at": "2026-12-18",
+   "result": "HTTP 200; 200 days of means; 107 freezing degree-days through 2026-12-17, frozen over"
+  },
+  "limitations": "An estimate, not an observation: nobody publishes Wascana ice. Thresholds (15 / 45 °C·days) are judgement for a shallow lake.",
+  "adapter": "cities/regina/adapters/water/lake-ice.ts"
  }
 ]

@@ -36,10 +36,12 @@ export function classify(f: Fix): { op: 'arr' | 'dep'; rwy: string } | undefined
 /** Rolling record of who used which runway; a movement counts once two fixes agree. */
 export class RunwayLog {
   private seen = new Map<string, { t: number; n: number; op: 'arr' | 'dep'; rwy: string }>();
-  add(hex: string, op: 'arr' | 'dep', rwy: string, t: number) {
+  /** True the moment a movement is confirmed (its second agreeing fix), so the caller can say so once. */
+  add(hex: string, op: 'arr' | 'dep', rwy: string, t: number): boolean {
     const k = hex + op + rwy, p = this.seen.get(k);
-    if (!p) this.seen.set(k, { t, n: 1, op, rwy });
-    else if (t > p.t) { p.t = t; p.n++; }
+    if (!p) { this.seen.set(k, { t, n: 1, op, rwy }); return false; }
+    if (t > p.t) { p.t = t; p.n++; return p.n === 2; }
+    return false;
   }
   summary(now = Date.now(), windowMs = 45 * 60e3) {
     const arr: Record<string, number> = {}, dep: Record<string, number> = {}; let last = 0;

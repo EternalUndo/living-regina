@@ -53,6 +53,17 @@ void main(){
     float cap=smoothstep(.80-uWave*.16,.94-uWave*.1,noise(vW.xz*.016+uWind*uTime*.006)*.6+noise(vW.xz*.06-uWind*uTime*.02)*.4)*smoothstep(8.,1.,px)*uWave;
     c+=(vec3(.8)*foam*.22+vec3(.75)*cap)*(uSunCol*.19+uSkyCol*.6);
   }
+  // ice on lakes and creeks (env 'ice'): forms in patches as it builds, matte, dusted where there is snow, darker where clear
+  float ice=uIce*uInland;
+  if(ice>.001){
+    float pn=noise(vW.xz*.0035+7.1)*.7+noise(vW.xz*.019)*.3, im=ice>=.999?1.:smoothstep(1.-ice-.06,1.-ice+.06,pn);
+    vec3 ia=mix(vec3(.58,.64,.69),vec3(.86,.89,.93),clamp(smoothstep(.35,.75,noise(vW.xz*.011+2.3))*(.35+.65*uSnow)+uSnow*.35,0.,1.));
+    ia=mix(ia,vec3(.27,.35,.40),smoothstep(.6,.82,noise(vW.xz*.0042+3.7))*(1.-uSnow)*.65);
+    ia*=.93+.1*noise(vW.xz*.09);
+    vec3 ic=ia*(uSunCol*(.24+.62*max(uSunDir.y,0.))*(.35+.65*sh)+uSkyCol*.85);
+    ic+=uSunCol*pow(max(dot(vec3(0.,1.,0.),normalize(V+uSunDir)),0.),40.)*.06*sh;
+    c=mix(c,ic,im);
+  }
   if(uXray>.01) c=mix(c,c*.3+vec3(.008,.016,.026),uXray);
   gl_FragColor=vec4(fog(c,vW,cameraPosition),1.);
 }`;
