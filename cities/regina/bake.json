@@ -17,6 +17,11 @@
       "Hotel Saskatchewan",
       "stone",
       0
+    ],
+    [
+      "church|cathedral|chapel|basilica|parish|synagogue|temple|mosque|gurdwara|congregation",
+      "",
+      8
     ]
   ]
 }

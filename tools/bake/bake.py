@@ -421,7 +421,8 @@ def style(hood, h, area, cls, sub, rnd):
     if h < 12 and area < 450: return 'wood' if rnd < .88 else 'stone'
     return 'stone' if rnd < .5 else ('modern' if rnd < .8 else 'brick')
 
-# Named landmarks get their own materials (tints: 3 white steeple or tower, 9 white structure): bake.json "landmarks"
+# Named landmarks get their own materials (tints: 3 white steeple or tower, 4 slate or copper spire, 8 church: tall sparse windows,
+# 9 white structure): bake.json "landmarks"; an empty style keeps the one the bake would choose
 LANDMARKS = [(re.compile(p, re.I), sty, tint) for p, sty, tint in BAKE.get('landmarks', [])]
 def landmark(nm):
     for rx, sty, tint in LANDMARKS:
@@ -553,7 +554,7 @@ def building_tile(tx, ty):
         lm = landmark(nm)
         for p in polys(g):
             c = shapely.get_coordinates(p); z0 = float(height(c[:, 0], c[:, 1]).min()); area = p.area
-            sty_name, tint = lm if lm else (style(hood, h, area, bcls, sub or '', r), 0)
+            sty_name, tint = (lm[0] or style(hood, h, area, bcls, sub or '', r), lm[1]) if lm else (style(hood, h, area, bcls, sub or '', r), 0)
             sty = STY[sty_name]; o = obb(p)
             if o is None: continue
             rec(*p.bounds, z0, z0 + h, nm)
@@ -578,7 +579,7 @@ def building_tile(tx, ty):
                     v, t = extrude(qp, z0, z0 + ph); B.add(v, z0, sty, r, t, z0 + ph, ox, on, tint); emit_mid(qp, z0, z0 + ph, sty, r, tint)
                     rec(*qp.bounds, z0, z0 + ph, nm)
             for sx, sn, rad, sb, st in shp.get('spires', []):
-                v, t = spire(sx, sn, rad, z0 + sb, z0 + st); B.add(v, z0, sty, r, t, z0 + st, ox, on, tint); M.add(v, z0, sty, r, t, z0 + st, ox, on, tint)
+                v, t = spire(sx, sn, rad, z0 + sb, z0 + st); B.add(v, z0, STY['structure'], r, t, z0 + st, ox, on, 4); M.add(v, z0, STY['structure'], r, t, z0 + st, ox, on, 4)
                 rec(sx - rad, sn - rad, sx + rad, sn + rad, z0, z0 + st, nm)
 
     out = None

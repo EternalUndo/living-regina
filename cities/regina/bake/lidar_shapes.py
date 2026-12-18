@@ -36,8 +36,9 @@ rows = con.execute(f"select id, wkb, coalesce(class, ''), coalesce(name, '') fro
 # spires only where one belongs: a tree crown over a house roof looks the same to the survey
 import pickle as _p, re as _re
 _L = _p.load(open(f'{G}/osm/layers.pkl', 'rb'))
-WORSHIP = _re.compile(r'church|cathedral|chapel|basilica|temple|mosque|synagogue|gurdwara|parish|legislative|city hall|courthouse|museum|tower', _re.I)
-WCLS = {'church', 'cathedral', 'chapel', 'religious', 'temple', 'mosque', 'synagogue', 'civic', 'government', 'townhall'}
+# places of worship, and the Legislative Building for its dome (City Hall's rooftop mast is not a spire)
+WORSHIP = _re.compile(r'church|cathedral|chapel|basilica|temple|mosque|synagogue|gurdwara|parish|legislative', _re.I)
+WCLS = {'church', 'cathedral', 'chapel', 'religious', 'temple', 'mosque', 'synagogue'}
 geo = shapely.from_wkb([bytes(r[1]) for r in rows]); cent = shapely.get_coordinates(shapely.centroid(geo))
 _loc = shapely.transform(geo, lambda c: np.column_stack(fwd(c[:, 0], c[:, 1])))
 _ob = [(g, t or '', nm or '') for g, t, nm, *_ in _L.get('osm_building', [])]
@@ -154,6 +155,7 @@ for name, dsm_p, dtm_p in SURVEYS:
                         # a tower's own edge (trimmed from the part) is not a spire: its roof reaches 6 m past it
                         roof = np.maximum(roof, ndimage.grey_dilation(np.where(taken, pr, 0).astype('f4'), size=13))
                     if holy[i]: spires(v, have, stf, crs, roof, sp)
+                    if _re.search('legislative', rows[i][3], _re.I): sp = [q for q in sp if q[3] > rec['h'] + 1]   # its dome's top only
                     if sp: rec['spires'] = sp; stats['spires'] += len(sp)
                 else:
                     sp = []
