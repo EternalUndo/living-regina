@@ -8,6 +8,7 @@ City's 2017 survey; Open Government Licence - Canada):
           so houses keep their pitched roofs and are not raised by one chimney or tree)
   parts   taller parts standing on it, each [ring in local metres, height]: wherever the roof rises clearly above the body
           (>= 4 m and >= 25 %), over at least 30 m2. Repeated up to three levels, so a tower on a podium, or a dome, steps up.
+  roof    'flat' | 'pitched' | 'unsure', from the roof's median slope (smoothed 3 m); 'rise' (eaves to ridge, m) when pitched
   spires  [x, y, radius, base, top] in local metres: a narrow peak at least 6 m above the roof it stands on, under 60 m2 at
           half its height and at least 6 m2 (one-pixel masts and noise are ignored).
 
@@ -30,6 +31,8 @@ SURVEYS = [('2023', f'{G}/lidar/r2023-dsm.tif', f'{G}/lidar/r2023-dtm.tif'), ('2
 MIN_TIER_STEP, MIN_TIER_FRAC, MIN_TIER_AREA, LEVELS = 4.0, 0.25, 30.0, 3
 SPIRE_RISE, SPIRE_MAX_AREA, SPIRE_MIN_AREA = 6.0, 60.0, 6.0
 GROUND = 2.5
+# roof slope (rise over run, median over the roof): flat below, pitched above (3/12 is 0.25)
+SLOPE_FLAT, SLOPE_PITCH = 0.09, 0.16
 
 con = duckdb.connect()
 rows = con.execute(f"select id, wkb, coalesce(class, ''), coalesce(name, '') from '{G}/overture/building.parquet'").fetchall()
@@ -136,6 +139,17 @@ for name, dsm_p, dtm_p in SURVEYS:
                 if H < GROUND: stats['ground'] += 1; continue
                 stf = rasterio.windows.transform(Window(sl[1].start, sl[0].start, sl[1].stop - sl[1].start, sl[0].stop - sl[0].start), tf)
                 rec = {'h': round(H, 1)}
+                # flat or pitched, from how the roof's heights spread: a flat roof sits mostly within 0.4 m of one height
+                # (a tree or a rooftop unit over part of it does not change that); a pitched one ramps from eaves to ridge
+                core = ndimage.binary_erosion(have, iterations=1)
+                rv = v[core] if core.sum() >= 12 else v[have]
+                rise = float(np.percentile(rv, 95) - np.percentile(rv, 10))
+                sm = ndimage.uniform_filter(v, 3); gy, gx = np.gradient(sm); sl = np.hypot(gx, gy)
+                inner = ndimage.binary_erosion(have, iterations=2)
+                slope = float(np.median(sl[inner])) if inner.sum() >= 8 else float(np.median(sl[core])) if core.sum() >= 4 else float('nan')
+                rec['slope'] = round(slope, 3)
+                rec['roof'] = 'flat' if slope < SLOPE_FLAT else 'pitched' if (slope > SLOPE_PITCH and rise >= 0.8) else 'unsure'
+                if rec['roof'] != 'flat': rec['rise'] = round(min(rise, 6.0), 1)
                 area = float(have.sum())
                 if area >= 150 and H >= 8:
                     body = float(np.percentile(v[have], 40)); parts, sp = [], []

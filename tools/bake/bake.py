@@ -559,8 +559,12 @@ def building_tile(tx, ty):
             if o is None: continue
             rec(*p.bounds, z0, z0 + h, nm)
             pitched = (sty in (0, 1, 3) and area < 500 and o[3] and area / o[3] > 0.58 and 4.0 < h < 14.5 and o[2] > 3.8 and tint == 0)
+            roof = shp.get('roof') if shp else None    # measured: 'flat' | 'pitched' | 'unsure'
+            if roof == 'flat': pitched = False
+            elif roof == 'pitched': pitched = bool(area < 800 and o[3] and area / o[3] > 0.5 and 3.5 < h < 18 and o[2] > 3.5 and tint == 0)
             if pitched:
                 rise = min(o[2] * .38, h * .38, 3.6) * (0.65 + r * .35); rise = min(rise, max(1.0, h - 2.6)); hip = 0.0 if r < .65 else min(.28, o[2] / o[1] * .38)
+                if shp and shp.get('rise'): rise = float(np.clip(shp['rise'], 0.8, max(1.0, min(6.0, h - 2.6, o[2] * .6))))
                 ps = p.simplify(0.6)
                 if area / o[3] > 0.82: v, t = gable(o[0], z0, z0 + h - rise, z0 + h, hip)
                 else:
