@@ -13,7 +13,7 @@
   "rateLimit": "not published; polled every 15 s from one server process",
   "updateFrequency": "seconds",
   "observedLatency": null,
-  "license": "Unofficial: the endpoint behind the Transit Live map, not a published API. robots.txt disallows /json/. Used for a private deployment by the owner's decision (2026-12-18); revisit before any public deployment.",
+  "license": "Unofficial: the endpoint behind the Transit Live map, not a published API. robots.txt disallows /json/. Owner chose to use it (2026-12-18), first privately, then on the public gis.breakwest.ca/living/ page the same day.",
   "class": "live",
   "status": "integrated",
   "tested": { "at": "2026-12-18", "result": "HTTP 200, 65 buses with bus number, route, heading, speed" },

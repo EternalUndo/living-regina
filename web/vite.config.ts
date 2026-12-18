@@ -43,10 +43,24 @@ const city: Plugin = {
   closeBundle() { if (existsSync(cityStatic)) cpSync(cityStatic, out, { recursive: true }); },
 };
 
+/**
+ * Serving under a sub-path (APP_BASE=/living/, behind a proxy that strips it). The engine writes its own addresses as
+ * absolute paths ('/api/…', '/city/…', '/media/…'), so the build prefixes those string literals; the server is unchanged.
+ */
+const BASE = (process.env.APP_BASE ?? '/').replace(/\/?$/, '/');
+const ABS = /(['"`])\/(api|city|media)\//g, prefix = (s: string) => s.replace(ABS, (_, q, p) => `${q}${BASE}${p}/`);
+const base: Plugin = {
+  name: 'base-path',
+  enforce: 'pre',
+  transform(code, id) { return BASE !== '/' && id.startsWith(join(root, 'src')) && /\.[cm]?[jt]s$/.test(id) ? { code: prefix(code), map: null } : undefined; },
+  transformIndexHtml: { order: 'pre', handler: (html) => (BASE !== '/' ? prefix(html) : html) },
+};
+
 export default defineConfig({
   root,
+  base: BASE,
   publicDir: join(root, 'static'),
   build: { outDir: out, emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 1200 },
   server: { port: 5173, host: true, proxy: { '/api': 'http://localhost:8787' } },
-  plugins: [city],
+  plugins: [base, city],
 });
