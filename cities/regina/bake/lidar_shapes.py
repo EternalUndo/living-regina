@@ -4,7 +4,8 @@ Building shapes measured by LiDAR, for the bake (tools/bake/bake.py reads <G>/li
 For each Overture footprint, from surface minus ground (NRCan HRDEM, 1 m; 2023 Regina South where it has data, else the
 City's 2017 survey; Open Government Licence - Canada):
 
-  h       the main body's height: the 75th percentile of the roof outside any taller part (whole roof for small buildings,
+  h       the main body's height: the 75th percentile of the roof outside any taller part, standing on the lowest roof
+          level with a real share of the footprint (under 2 m: the outline holds open ground; draw the parts alone) (whole roof for small buildings,
           so houses keep their pitched roofs and are not raised by one chimney or tree)
   parts   taller parts standing on it, each [ring in local metres, height]: wherever the roof rises clearly above the body
           (>= 4 m and >= 25 %), over at least 30 m2. Repeated up to three levels, so a tower on a podium, or a dome, steps up.
@@ -60,6 +61,17 @@ def ring_local(poly, crs):
     p = poly.exterior if poly.geom_type == 'Polygon' else None
     if p is None: return None
     c = to_local(np.asarray(p.coords)[:, :2], crs); return np.round(c, 2).tolist()
+
+def base_level(hs):
+    """The lowest roof level that covers a real share of the footprint: 0 when much of it is open ground (a plaza or
+    parking inside the outline), else the lowest height with >= 15 % of the roof within 1.5 m of it. A tower on a podium
+    then stands on the podium even when the tower covers most of the footprint."""
+    if np.mean(hs < 2.0) >= 0.35: return 0.0
+    hs = hs[hs >= 2.0]
+    for L in np.arange(2.5, float(hs.max()) + 0.5, 0.5):
+        near = np.abs(hs - L) < 1.5
+        if near.mean() >= 0.15: return float(np.percentile(hs[near], 75))
+    return float(np.percentile(hs, 40))
 
 def tiers(nd, inside, tf, crs, base_h, depth, out_parts, out_spires, mask_all):
     """Find parts rising above base_h within `inside`; recurse into each. Returns pixels that belong to some taller part."""
@@ -152,7 +164,7 @@ for name, dsm_p, dtm_p in SURVEYS:
                 if rec['roof'] != 'flat': rec['rise'] = round(min(rise, 6.0), 1)
                 area = float(have.sum())
                 if area >= 150 and H >= 8:
-                    body = float(np.percentile(v[have], 40)); parts, sp = [], []
+                    body = base_level(v[have]); parts, sp = [], []
                     taken = tiers(v, have, stf, crs, body, 0, parts, sp, have)
                     rest = have & ~taken
                     rec['h'] = round(float(np.percentile(v[rest], 75)) if rest.sum() > 0.1 * area else body, 1)

@@ -550,13 +550,14 @@ def building_tile(tx, ty):
             elif BAREA[k] < 240: h = 6.8 + rnd01(x, n) * 2.2
             else: h = 8.0
         if shp: h = shp['h']
+        no_body = bool(shp and shp['h'] < 2.0 and shp.get('parts'))   # the outline is mostly open ground: only its measured parts stand
         h = float(np.clip(h, 2.6, 330)); r = rnd01(x, n)
         lm = landmark(nm)
         for p in polys(g):
             c = shapely.get_coordinates(p); z0 = float(height(c[:, 0], c[:, 1]).min()); area = p.area
             sty_name, tint = (lm[0] or style(hood, h, area, bcls, sub or '', r), lm[1]) if lm else (style(hood, h, area, bcls, sub or '', r), 0)
             sty = STY[sty_name]; o = obb(p)
-            if o is None: continue
+            if no_body or o is None: continue
             rec(*p.bounds, z0, z0 + h, nm)
             pitched = (sty in (0, 1, 3) and area < 500 and o[3] and area / o[3] > 0.58 and 4.0 < h < 14.5 and o[2] > 3.8 and tint == 0)
             roof = shp.get('roof') if shp else None    # measured: 'flat' | 'pitched' | 'unsure'
