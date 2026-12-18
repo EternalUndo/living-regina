@@ -391,7 +391,10 @@ for g, btype, nm, ht, lv, rs in L.get('osm_building', []):
     OB.append((g, g.representative_point(), btype or '', nm or '', h, fl, rs or ''))
 OTREE = STRtree([x[1] for x in OB]) if OB else None
 
-rows = con.execute(f"select height, num_floors, min_height, roof_shape, subtype, class, has_parts, name, wkb from '{GEO}/overture/building.parquet'").fetchall()
+rows = con.execute(f"select height, num_floors, min_height, roof_shape, subtype, class, has_parts, name, wkb, id from '{GEO}/overture/building.parquet'").fetchall()
+# measured shapes, when a city's own step has made them (cities/regina/bake/lidar_shapes.py): Overture id -> {h, parts, spires}
+SHAPES_PATH = f'{GEO}/lidar/shapes.pkl'
+SHAPES = pickle.load(open(SHAPES_PATH, 'rb')) if os.path.exists(SHAPES_PATH) else {}
 bg = shapely.from_wkb([bytes(r[8]) for r in rows]) if rows else np.array([], dtype=object)
 if len(bg):
     bg = shapely.transform(bg, lambda c: np.column_stack(fwd(c[:, 0], c[:, 1])))
@@ -448,6 +451,13 @@ def extrude(p, z0, z1, below=4.0):
         A = v[t]; cr = (A[:, 1, 0] - A[:, 0, 0]) * (A[:, 2, 1] - A[:, 0, 1]) - (A[:, 1, 1] - A[:, 0, 1]) * (A[:, 2, 0] - A[:, 0, 0]); t = np.where((cr < 0)[:, None], t[:, ::-1], t)
         V.append(np.column_stack([v, np.full(len(v), z1)])); I.append(t + n)
     return np.concatenate(V), np.concatenate([x.reshape(-1) for x in I])
+def spire(x, n, rad, z0, z1, k=8):
+    """A pointed spire: k-sided cone from a short square-ish base to its tip."""
+    a = np.arange(k) * 2 * math.pi / k + math.pi / k
+    base = np.column_stack([x + rad * np.cos(a), n + rad * np.sin(a), np.full(k, z0 - 0.5)])
+    V = np.vstack([base, [[x, n, z1]]]); I = []
+    for i in range(k): j = (i + 1) % k; I += [i, j, k]
+    return V, np.array(I)
 def obb(p):
     r = shapely.minimum_rotated_rectangle(p)
     if r.geom_type != 'Polygon': return None
@@ -510,7 +520,7 @@ def building_tile(tx, ty):
 
     ks = BYT.get((tx, ty), [])
     for k in ks:
-        hgt, fl, minh, rs, sub, cls, parts, name, _ = rows[k]; g = bg[k]; x, n = cent[k]
+        hgt, fl, minh, rs, sub, cls, parts, name, _, oid = rows[k]; g = bg[k]; x, n = cent[k]; shp = SHAPES.get(oid)
         if BAREA[k] < 12: continue
         bld_geoms.append(g)
         osm_h, osm_fl, osm_nm, osm_ty = None, None, '', ''
@@ -538,7 +548,8 @@ def building_tile(tx, ty):
             elif BAREA[k] < 45: h = 3.4
             elif BAREA[k] < 240: h = 6.8 + rnd01(x, n) * 2.2
             else: h = 8.0
-        h = float(np.clip(h, 2.6, 120)); r = rnd01(x, n)
+        if shp: h = shp['h']
+        h = float(np.clip(h, 2.6, 330)); r = rnd01(x, n)
         lm = landmark(nm)
         for p in polys(g):
             c = shapely.get_coordinates(p); z0 = float(height(c[:, 0], c[:, 1]).min()); area = p.area
@@ -559,6 +570,16 @@ def building_tile(tx, ty):
                 if ps.geom_type != 'Polygon' or not ps.is_valid: ps = p
                 v, t = extrude(ps, z0, z0 + h); B.add(v, z0, sty, r, t, z0 + h, ox, on, tint)
             emit_mid(p, z0, z0 + (h if sty else h * .9), sty, r, tint)
+        if shp and (shp.get('parts') or shp.get('spires')):
+            for ring, ph in shp.get('parts', []):
+                q = Polygon(ring)
+                if not q.is_valid: q = q.buffer(0)
+                for qp in polys(q):
+                    v, t = extrude(qp, z0, z0 + ph); B.add(v, z0, sty, r, t, z0 + ph, ox, on, tint); emit_mid(qp, z0, z0 + ph, sty, r, tint)
+                    rec(*qp.bounds, z0, z0 + ph, nm)
+            for sx, sn, rad, sb, st in shp.get('spires', []):
+                v, t = spire(sx, sn, rad, z0 + sb, z0 + st); B.add(v, z0, sty, r, t, z0 + st, ox, on, tint); M.add(v, z0, sty, r, t, z0 + st, ox, on, tint)
+                rec(sx - rad, sn - rad, sx + rad, sn + rad, z0, z0 + st, nm)
 
     out = None
     if B.n:

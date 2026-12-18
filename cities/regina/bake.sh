@@ -1,0 +1,12 @@
+#!/bin/sh
+# Regina: the worldwide recipe, plus building shapes measured by LiDAR (NRCan HRDEM, OGL-Canada).
+# Run through `npm run bake`. The LiDAR steps need about 1 GB of memory; delete .geo/regina/lidar/shapes.pkl to remeasure.
+set -e
+: "${ROOT:?run this with: npm run bake}"; cd "$ROOT"
+V=$ROOT/.geo/venv-world
+[ -x "$V/bin/python" ] || { uv venv -q --python 3.12 "$V"; uv pip install -q --python "$V/bin/python" -r tools/bake/requirements.txt; }
+[ -s "$G/overture/building.parquet" ] || "$V/bin/python" tools/bake/fetch_overture.py "$G/overture"
+[ -s "$G/osm/layers.pkl" ] || { echo "run the plain bake once first (osm extract missing)"; }
+"$V/bin/python" cities/regina/bake/lidar_fetch.py "$G"
+[ -s "$G/lidar/shapes.pkl" ] || "$V/bin/python" -I cities/regina/bake/lidar_shapes.py "$G"
+exec sh tools/bake/world.sh
