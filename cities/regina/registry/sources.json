@@ -1,0 +1,23 @@
+[
+ {
+  "id": "transitlive",
+  "name": "Regina Transit buses (Transit Live)",
+  "provider": "Regina Transit (Transit Live map)",
+  "category": "transit",
+  "docs": "https://transitlive.com",
+  "endpoint": "https://transitlive.com/json/buses.js",
+  "dataType": "GeoJSON points, one per bus in service",
+  "coverage": "Regina Transit fixed routes",
+  "auth": "none",
+  "pricing": "free",
+  "rateLimit": "not published; polled every 15 s from one server process",
+  "updateFrequency": "seconds",
+  "observedLatency": null,
+  "license": "Unofficial: the endpoint behind the Transit Live map, not a published API. robots.txt disallows /json/. Used for a private deployment by the owner's decision (2026-12-18); revisit before any public deployment.",
+  "class": "live",
+  "status": "integrated",
+  "tested": { "at": "2026-12-18", "result": "HTTP 200, 65 buses with bus number, route, heading, speed" },
+  "limitations": "No per-bus timestamp; no trip, destination or occupancy. Can change without notice.",
+  "adapter": "cities/regina/adapters/transit/transitlive.ts"
+ }
+]

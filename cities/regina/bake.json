@@ -1,0 +1,22 @@
+{
+  "osm": "https://download.geofabrik.de/north-america/canada/saskatchewan-latest.osm.pbf",
+  "gtfs": [
+    "https://openregina.ca/dataset/d6ad08ca-9a88-4683-a8bf-cc2d13e0c67f/resource/1509058a-409b-44b2-8e7e-e7b6056eff16/download/google_transit.zip"
+  ],
+  "fresh": [
+    "Wascana Lake",
+    "Wascana Creek"
+  ],
+  "landmarks": [
+    [
+      "Legislative Building",
+      "stone",
+      0
+    ],
+    [
+      "Hotel Saskatchewan",
+      "stone",
+      0
+    ]
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "v": 1,
+  "id": "regina",
+  "name": "Regina",
+  "title": "Living Regina",
+  "region": "Regina, Saskatchewan",
+  "description": "A miniature Regina, Saskatchewan, running on the city’s own open data and live buses.",
+  "tz": "America/Regina",
+  "center": {
+    "lat": 50.4452,
+    "lon": -104.6189
+  },
+  "bounds": {
+    "south": 50.3373,
+    "west": -104.7882,
+    "north": 50.5531,
+    "east": -104.4496
+  },
+  "air": {
+    "lat": 50.43,
+    "lon": -104.66,
+    "nm": 40
+  },
+  "airport": {
+    "icao": "CYQR",
+    "iata": "YQR",
+    "name": "Regina International",
+    "lat": 50.4319,
+    "lon": -104.6609,
+    "groundM": 577,
+    "geoidM": -21,
+    "runways": [
+      [
+        "08",
+        50.42914,
+        -104.682437,
+        "26",
+        50.429142,
+        -104.655868
+      ],
+      [
+        "13",
+        50.44027,
+        -104.672435,
+        "31",
+        50.424157,
+        -104.649721
+      ]
+    ]
+  },
+  "view": {
+    "open": {
+      "x": 0,
+      "z": 600,
+      "dist": 5200,
+      "az": 20,
+      "tilt": 30
+    },
+    "openPhone": {
+      "x": 0,
+      "z": 600,
+      "dist": 6800,
+      "az": 20,
+      "tilt": 32
+    }
+  },
+  "places": [
+    [
+      "Centre",
+      {
+        "x": 0,
+        "z": 0,
+        "dist": 4500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Whole city",
+      {
+        "x": 0,
+        "z": 0,
+        "dist": 26400,
+        "az": 0,
+        "tilt": 50
+      }
+    ]
+  ],
+  "text": {
+    "standing": "A private experiment. Not affiliated with or endorsed by the City of Regina, Regina Transit or any data provider. Not for navigation, safety or travel decisions."
+  },
+  "units": "metric"
+}
