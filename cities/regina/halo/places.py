@@ -130,6 +130,14 @@ for path in (os.path.join(os.path.dirname(__file__), 'overrides.csv'), f'{H}/pri
     if os.path.exists(path):
         for o in csv.DictReader(open(path, encoding='utf-8')): OVR[o['bn']] = o
 
+RULES = json.load(open(os.path.join(os.path.dirname(__file__), 'rules.json')))
+def legal(r): return (r['legal_name'] or '').upper().strip()
+def halo_weight(r):
+    name = r['operating_name'] or r['legal_name']
+    if name in RULES['secular_in_religious_category'] or r['legal_name'] in RULES['secular_in_religious_category']: return RULES['weights']['secular'], 'secular'
+    faith = r['inclusion_basis'] != 'faith_based_flag_only' or r['faith_based_non_religious_category_flag'] == 'Y'
+    return (RULES['weights']['faith'], 'faith') if faith else (RULES['weights']['secular'], 'secular')
+
 out, review = [], []
 for r in rows:
     religious = r['inclusion_basis'] != 'faith_based_flag_only'
@@ -163,7 +171,12 @@ for r in rows:
         elif ll: method, place = 'hand', o['address'].title()
         if ll: x, n = (float(v) for v in fwd(*ll))
     lon, lat = (inv(x, n) if x is not None else (None, None))
-    rec = {'bn': r['bn'], 'name': r['operating_name'] or r['legal_name'], 'religious': 'Y' if religious else 'N',
+    w, basis = halo_weight(r)
+    held = next((v for k, v in RULES['held'].items() if legal(r).startswith(k[:40])), '')
+    off = next((v for k, v in RULES['off_map'].items() if legal(r).startswith(k[:30])), '')
+    if off: method, lon, lat = 'off-map', None, None
+    rec = {'bn': r['bn'], 'halo_weight': w, 'halo_basis': basis, 'size_spend': r.get(RULES['size']['basis']) or r.get('total_expenditures', ''),
+           'held': held, 'name': r['operating_name'] or r['legal_name'], 'religious': 'Y' if religious else 'N',
            'category': r['sub_category_desc'] or r['category_desc'], 'denomination_hint': r.get('denomination_hint_from_name', ''),
            'secular_note': r.get('secular_org_in_religious_category_note', ''),
            'total_expenditures': r.get('total_expenditures', ''), 'total_revenue': r.get('total_revenue', ''),

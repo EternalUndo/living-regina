@@ -1,0 +1,19 @@
+{
+  "weights": {
+    "faith": 3.32,
+    "secular": 1.0,
+    "_why": "Owner's rule (2026-12-21): the Halo Project's urban median multiplier (3.32, haloproject.ca calculator) stands in for relative social impact: faith-based organizations, whatever their CRA category, carry 3.32; secular community organizations, events and facilities carry 1."
+  },
+  "size": {
+    "basis": "expenditures_excl_qualified_donee_gifts",
+    "_why": "Owner chose a spending basis. Gifts to other charities are left out so money is not counted twice (the recipient glows in its own right); this makes grant-making foundations small by their own measure."
+  },
+  "secular_in_religious_category": ["YMCA of Regina Inc.", "YWCA REGINA INC."],
+  "off_map": {
+    "KEDLESTON GOSPEL CAMP": "camp outside Regina (Regina mailing address)",
+    "LUMSDEN BEACH CAMP INC.": "camp outside Regina (Regina mailing address)"
+  },
+  "held": {
+    "BOARD OF EDUCATION OF THE REGINA ROMAN CATHOLIC SEPARATE SCHOOL DIVISION NO. 81": "publicly funded division running schools city-wide; one glow at its office would swamp the map: awaiting the owner's decision"
+  }
+}
