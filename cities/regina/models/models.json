@@ -1,0 +1,11 @@
+{
+  "models": [
+    {
+      "file": "saskatchewan-legislative-building.stl",
+      "building": "Saskatchewan Legislative Building",
+      "base": 2.8,
+      "dropBelow": 5.3,
+      "credit": "Saskatchewan Legislative Building model made with TerraPrinter (terraprinter.com), from OpenStreetMap data (ODbL) and open elevation data; used under the TerraPrinter licence (free to use, modify, display and share for any purpose)."
+    }
+  ]
+}

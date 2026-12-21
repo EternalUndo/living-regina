@@ -533,7 +533,7 @@ def building_tile(tx, ty):
                 if bt_ and bt_ != 'yes' and not osm_ty: osm_ty = bt_
                 if h_ and (osm_h is None or h_ > osm_h): osm_h = h_
                 if fl_ and (osm_fl is None or fl_ > osm_fl): osm_fl = fl_
-        nm = name or osm_nm or ''
+        nm = name or osm_nm or ((shp or {}).get('mesh') or {}).get('name', '')
         bcls = cls or osm_ty or ''
         h = float(hgt) if (hgt and hgt > 2) else osm_h
         floors = fl or osm_fl
@@ -551,13 +551,14 @@ def building_tile(tx, ty):
             else: h = 8.0
         if shp: h = shp['h']
         no_body = bool(shp and shp['h'] < 2.0 and shp.get('parts'))   # the outline is mostly open ground: only its measured parts stand
+        mesh = (shp or {}).get('mesh')   # a landmark modelled from LiDAR as a surface (cities/regina/bake/lidar_detail.py)
         h = float(np.clip(h, 2.6, 330)); r = rnd01(x, n)
         lm = landmark(nm)
         for p in polys(g):
             c = shapely.get_coordinates(p); z0 = float(height(c[:, 0], c[:, 1]).min()); area = p.area
             sty_name, tint = (lm[0] or style(hood, h, area, bcls, sub or '', r), lm[1]) if lm else (style(hood, h, area, bcls, sub or '', r), 0)
             sty = STY[sty_name]; o = obb(p)
-            if no_body or o is None: continue
+            if no_body or mesh is not None or o is None: continue
             rec(*p.bounds, z0, z0 + h, nm)
             pitched = (sty in (0, 1, 3) and area < 500 and o[3] and area / o[3] > 0.58 and 4.0 < h < 14.5 and o[2] > 3.8 and tint == 0)
             roof = shp.get('roof') if shp else None    # measured: 'flat' | 'pitched' | 'unsure'
@@ -576,7 +577,13 @@ def building_tile(tx, ty):
                 if ps.geom_type != 'Polygon' or not ps.is_valid: ps = p
                 v, t = extrude(ps, z0, z0 + h); B.add(v, z0, sty, r, t, z0 + h, ox, on, tint)
             emit_mid(p, z0, z0 + (h if sty else h * .9), sty, r, tint)
-        if shp and (shp.get('parts') or shp.get('spires')):
+        if mesh is not None:
+            c = shapely.get_coordinates(g); z0 = float(height(c[:, 0], c[:, 1]).min()); r = rnd01(x, n)
+            sty_name, tint = (lm[0] or style(hood, mesh['top'], g.area, bcls, sub or '', r), lm[1]) if lm else (style(hood, mesh['top'], g.area, bcls, sub or '', r), 0)
+            sty = STY[sty_name]; v = np.array(mesh['v'], 'f8'); v[:, 2] += z0; t = np.asarray(mesh['i']).reshape(-1)
+            B.add(v, z0, sty, r, t, z0 + mesh['top'], ox, on, tint); M.add(v, z0, sty, r, t, z0 + mesh['top'], ox, on, tint)
+            rec(*g.bounds, z0, z0 + mesh['top'], nm)
+        elif shp and (shp.get('parts') or shp.get('spires')):
             for ring, ph in shp.get('parts', []):
                 q = Polygon(ring)
                 if not q.is_valid: q = q.buffer(0)

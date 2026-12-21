@@ -87,7 +87,21 @@
     ]
   ],
   "text": {
-    "standing": "A private experiment. Not affiliated with or endorsed by the City of Regina, Regina Transit or any data provider. Not for navigation, safety or travel decisions."
+    "standing": "A private experiment. Not affiliated with or endorsed by the City of Regina, Regina Transit or any data provider. Not for navigation, safety or travel decisions.",
+    "credits": [
+      [
+        "Building heights and shapes: LiDAR, Natural Resources Canada HRDEM (Open Government Licence – Canada)",
+        "https://datacube.services.geo.ca/stac/api/collections/hrdem-lidar"
+      ],
+      [
+        "Saskatchewan Legislative Building model: made with TerraPrinter",
+        "https://terraprinter.com"
+      ],
+      [
+        "Lake ice estimated from Environment and Climate Change Canada temperatures",
+        "https://climate.weather.gc.ca/"
+      ]
+    ]
   },
   "units": "metric"
 }

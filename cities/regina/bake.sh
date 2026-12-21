@@ -8,5 +8,5 @@ V=$ROOT/.geo/venv-world
 [ -s "$G/overture/building.parquet" ] || "$V/bin/python" tools/bake/fetch_overture.py "$G/overture"
 [ -s "$G/osm/layers.pkl" ] || { echo "run the plain bake once first (osm extract missing)"; }
 "$V/bin/python" cities/regina/bake/lidar_fetch.py "$G"
-[ -s "$G/lidar/shapes.pkl" ] || "$V/bin/python" -I cities/regina/bake/lidar_shapes.py "$G"
+[ -s "$G/lidar/shapes.pkl" ] || { "$V/bin/python" -I cities/regina/bake/lidar_shapes.py "$G" && "$V/bin/python" -I cities/regina/bake/lidar_detail.py "$G" && "$V/bin/python" -I cities/regina/bake/models.py "$G"; }
 exec sh tools/bake/world.sh

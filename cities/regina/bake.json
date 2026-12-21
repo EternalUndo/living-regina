@@ -9,6 +9,11 @@
   ],
   "landmarks": [
     [
+      "Mosaic Stadium",
+      "structure",
+      9
+    ],
+    [
       "Legislative Building",
       "stone",
       0
@@ -23,5 +28,23 @@
       "",
       8
     ]
-  ]
+  ],
+  "detail": {
+    "names": [
+      "McCallum Hill Centre",
+      "Hill Centre",
+      "Legislative Building",
+      "Brandt Centre",
+      "Conexus Arts Centre",
+      "First Nations University",
+      "RCMP Heritage Centre",
+      "Saskatchewan Science Centre",
+      "Casino Regina",
+      "Royal Saskatchewan Museum",
+      "Co-operators Centre"
+    ],
+    "ids": {
+      "59f49281-986c-4f90-b10a-98fdeddc4e06": "Mosaic Stadium"
+    }
+  }
 }
