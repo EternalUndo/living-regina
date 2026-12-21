@@ -57,3 +57,11 @@ export function loadPopulation() {
     ptex.needsUpdate = true;
   }).catch(() => { popLoaded = false; });
 }
+
+/** What the glows hold at a world point (x, z): weighted people gathered nearby (halo) and residents nearby (population). */
+function at(a: Float32Array, x: number, z: number) {
+  const i = Math.floor(((x - x0) / w) * N), j = Math.floor(((z - z0) / h) * N);
+  return i >= 0 && j >= 0 && i < N && j < N ? a[j * N + i] : 0;
+}
+export const haloAt = (x: number, z: number) => at(sum, x, z);
+export const popAt = (x: number, z: number) => { loadPopulation(); return at(psum, x, z); };
