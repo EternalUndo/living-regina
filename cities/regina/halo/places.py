@@ -135,6 +135,7 @@ def legal(r): return (r['legal_name'] or '').upper().strip()
 def halo_weight(r):
     name = r['operating_name'] or r['legal_name']
     if name in RULES['secular_in_religious_category'] or r['legal_name'] in RULES['secular_in_religious_category']: return RULES['weights']['secular'], 'secular'
+    if re.search(RULES['schools']['category_pattern'], f"{r['category_desc']} {r['sub_category_desc']}", re.I): return RULES['weights']['school'], 'school'
     faith = r['inclusion_basis'] != 'faith_based_flag_only' or r['faith_based_non_religious_category_flag'] == 'Y'
     return (RULES['weights']['faith'], 'faith') if faith else (RULES['weights']['secular'], 'secular')
 
@@ -163,7 +164,7 @@ for r in rows:
         method, x, n, place = 'none', None, None, ''
     o = OVR.get(r['bn'])
     if o:
-        ll, how = geocode(o['address'])
+        ll, how = ((float(o['lon']), float(o['lat'])), 'given') if o.get('lon') else geocode(o['address'])
         if not ll: print('override address not found:', o['name'])
         elif how == 'interpolated': print('override address interpolated on its block:', o['name'])
         if ll and o['mode'] == 'halo-only':

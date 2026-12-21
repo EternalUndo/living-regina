@@ -1,9 +1,9 @@
-bn,name,address,mode,note
-869846030RR0001,Souls Harbour Rescue Mission,1632 ANGUS STREET,pin,placed by owner 2026-12-21
-130379175RR0001,United Church Housing Corporation of Regina,328 CENTURY CRESCENT,pin,placed by owner 2026-12-21 (Mutchmor Lodge)
-898691555RR0001,Break Free Outreach Ministries,766 ANGUS STREET,pin,placed by owner 2026-12-21
-107505752RR0001,Indian Metis Christian Fellowship,3131 DEWDNEY AVENUE,pin,placed by owner 2026-12-21
-131132805RR0001,Marian Centre,1835 HALIFAX STREET,pin,placed by owner 2026-12-21
-132503830RR0001,Martin Luther Housing Corporation,2536 PARLIAMENT AVENUE,pin,placed by owner 2026-12-21
-801315144RR0001,Maybell Developments,1909 OTTAWA STREET,pin,placed by owner 2026-12-21
-890711674RR0001,Regina Anti-Poverty Ministry,2330 VICTORIA AVENUE,pin,placed by owner 2026-12-21
+bn,name,address,mode,note,lon,lat
+869846030RR0001,Souls Harbour Rescue Mission,1632 ANGUS STREET,pin,placed by owner 2026-12-21,,
+130379175RR0001,United Church Housing Corporation of Regina,328 CENTURY CRESCENT,pin,placed by owner 2026-12-21 (Mutchmor Lodge),,
+898691555RR0001,Break Free Outreach Ministries,766 ANGUS STREET,pin,placed by owner 2026-12-21,,
+107505752RR0001,Indian Metis Christian Fellowship,3131 DEWDNEY AVENUE,pin,placed by owner 2026-12-21,,
+131132805RR0001,Marian Centre,1835 HALIFAX STREET,pin,placed by owner 2026-12-21,,
+132503830RR0001,Martin Luther Housing Corporation,2536 PARLIAMENT AVENUE,pin,placed by owner 2026-12-21,,
+801315144RR0001,Maybell Developments,1909 OTTAWA STREET,pin,placed by owner 2026-12-21,,
+890711674RR0001,Regina Anti-Poverty Ministry,2330 VICTORIA AVENUE,pin,"placed by owner 2026-12-21 at 2330 Victoria Ave; that block has no City address points, so pinned at the Knox-Metropolitan building next door (2340), which it is understood to share",-104.614420,50.447480

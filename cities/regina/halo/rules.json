@@ -2,7 +2,8 @@
   "weights": {
     "faith": 3.32,
     "secular": 1.0,
-    "_why": "Owner's rule (2026-12-21): the Halo Project's urban median multiplier (3.32, haloproject.ca calculator) stands in for relative social impact: faith-based organizations, whatever their CRA category, carry 3.32; secular community organizations, events and facilities carry 1."
+    "_why": "Owner's rule (2026-12-21): the Halo Project's urban median multiplier (3.32, haloproject.ca calculator) stands in for relative social impact: faith-based organizations, whatever their CRA category, carry 3.32; secular community organizations, events and facilities carry 1.",
+    "school": 1.0
   },
   "size": {
     "basis": "expenditures_excl_qualified_donee_gifts",
@@ -17,12 +18,16 @@
     "LUMSDEN BEACH CAMP INC.": "camp outside Regina (Regina mailing address)"
   },
   "held": {
-    "BOARD OF EDUCATION OF THE REGINA ROMAN CATHOLIC SEPARATE SCHOOL DIVISION NO. 81": "publicly funded division running schools city-wide; one glow at its office would swamp the map: awaiting the owner's decision"
+    "BOARD OF EDUCATION OF THE REGINA ROMAN CATHOLIC SEPARATE SCHOOL DIVISION NO. 81": "publicly funded division running schools city-wide; one glow at its office would swamp the map: weight 1 as a school (owner, 2026-12-21); placement across its schools awaiting the owner's decision"
   },
   "overlap": {
     "mode": "add",
     "cap": null,
     "display": "log",
     "_why": "Owner's rule (2026-12-21): organizations in the same area amplify each other. Halos are summed with no ceiling, so a block with three congregations and a drop-in centre glows as all four together; the map shows the sum on a log scale so a dense corner stays distinct from a single large congregation instead of everything washing out to white."
+  },
+  "schools": {
+    "category_pattern": "teaching institution|support of schools|education in the arts|schools and education",
+    "_why": "Owner's rule (2026-12-21): schools stay weighted x1, faith-based or not."
   }
 }
