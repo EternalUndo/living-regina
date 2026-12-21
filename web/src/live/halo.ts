@@ -34,3 +34,26 @@ export function updateHalo(env: { points?: [number, number, number][] } | undefi
   for (let i = 0; i < N * N; i++) data[i] = Math.min(255, Math.round((255 * Math.log1p(sum[i] / REF)) / top));
   tex.needsUpdate = true;
 }
+
+/** Where people live (city/pop.json: residents on a 50 m grid, from the Regina data store): a static teal glow. */
+const pdata = new Uint8Array(N * N), psum = new Float32Array(N * N);
+const ptex = new THREE.DataTexture(pdata, N, N, THREE.RedFormat, THREE.UnsignedByteType);
+ptex.magFilter = ptex.minFilter = THREE.LinearFilter; ptex.needsUpdate = true; U.uPopTex.value = ptex;
+let popLoaded = false;
+export function loadPopulation() {
+  if (popLoaded) return; popLoaded = true;
+  fetch('/city/pop.json').then((r) => (r.ok ? r.json() : null)).then((d: { cells: [number, number, number][] } | null) => {
+    if (!d) return;
+    const px = w / N, pz = h / N, S = 110, R = Math.ceil((3 * S) / px), k = -1 / (2 * S * S);
+    for (const [x, n, v] of d.cells) {
+      const cx = (x - x0) / px, cz = (-n - z0) / pz;                     // bake frame (n north) to world (z south)
+      for (let j = Math.max(0, Math.floor(cz - R)); j <= Math.min(N - 1, Math.ceil(cz + R)); j++)
+        for (let i = Math.max(0, Math.floor(cx - R)); i <= Math.min(N - 1, Math.ceil(cx + R)); i++) {
+          const dx = (i + 0.5 - cx) * px, dz = (j + 0.5 - cz) * pz; psum[j * N + i] += v * Math.exp((dx * dx + dz * dz) * k);
+        }
+    }
+    const ref = 120, top = Math.log1p(1500 / ref);   // detached-house blocks a soft tint, apartments and downtown bright
+    for (let i = 0; i < N * N; i++) pdata[i] = Math.min(255, Math.round((255 * Math.log1p(psum[i] / ref)) / top));
+    ptex.needsUpdate = true;
+  }).catch(() => { popLoaded = false; });
+}

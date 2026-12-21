@@ -18,7 +18,7 @@ void main(){ vec4 A=floor(attr*255.+.5); vec4 w=modelMatrix*vec4(pos4.xyz,1.); v
 
 const FRAG = COMMON_FRAG + /* glsl */ `
 varying vec3 vW; varying float vAlong; varying float vMat; varying float vW8; varying float vInfo; varying float vAcross; varying vec2 vL;
-uniform vec3 uPal[41]; uniform float uMode; uniform vec2 uFarO; uniform float uMaskLo; uniform float uHaloOn; uniform sampler2D uHaloTex; uniform vec4 uHaloBox;
+uniform vec3 uPal[41]; uniform float uMode; uniform vec2 uFarO; uniform float uMaskLo; uniform float uHaloOn; uniform sampler2D uHaloTex; uniform vec4 uHaloBox; uniform float uPopOn; uniform sampler2D uPopTex;
 float band(float x,float c,float w,float aa){return 1.-smoothstep(w,w+aa,abs(x-c));}
 void main(){
   int m=int(vMat+.5);
@@ -83,6 +83,8 @@ void main(){
   }
   c+=emit;
   ${'' /* the community halo: a warm wash by day, a soft amber light at night, from the summed weight of people gathered nearby */}
+  ${'' /* where people live: a cool teal wash from residents per hectare (same frame as the halo) */}
+  if(uPopOn>.5){ vec2 pu=(vW.xz-uHaloBox.xy)/uHaloBox.zw; if(pu.x>0.&&pu.x<1.&&pu.y>0.&&pu.y<1.){ float pg=texture(uPopTex,pu).r; c=c*(1.+pg*vec3(-.18,.10,.28))+vec3(.22,.72,.86)*pg*(.05+.45*uLamps); } }
   if(uHaloOn>.5){ vec2 hu=(vW.xz-uHaloBox.xy)/uHaloBox.zw; if(hu.x>0.&&hu.x<1.&&hu.y>0.&&hu.y<1.){ float hg=texture(uHaloTex,hu).r; c=c*(1.+hg*vec3(.55,.26,-.10))+vec3(1.,.70,.34)*hg*(.07+.55*uLamps); } }
   if(uXray>.01){ float g=max(0.,1.-abs(fract(vW.x/200.)-.5)*200./max(px*1.2,.6))*0.; c=mix(c,c*.32+vec3(.012,.018,.026),uXray); }
   gl_FragColor=vec4(fog(c,vW,cameraPosition),1.);
