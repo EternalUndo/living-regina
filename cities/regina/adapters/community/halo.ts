@@ -11,6 +11,7 @@ import type { CityEvent, Entity, EventKind } from '../../../../shared/model.ts';
  *    weighted by the owner's rules (rules.json: faith 3.32 after the Halo Project's urban median, schools and secular 1)
  *    and sized by spending (excluding gifts to other charities) at an assumed $ per regular participant;
  *  - library branches (.geo/regina/halo/libraries.json): their own weekly hours, people from the library's published visits;
+ *  - private amenities (.geo/regina/halo/amenities.json, OpenStreetMap): bars, restaurants, cafés, shops while open, weight 1;
  *  - public events (.geo/regina/events/events.jsonl), weight 1, sized by an assumed turnout for their kind.
  * When an organization is gathered is estimated from typical hours for its tradition (services) or office hours; events
  * use their published times. The sum, never capped, is sent as env 'halo' for the ground glow; places are entities
@@ -22,6 +23,7 @@ const ORGS = join(ROOT, '.geo/regina/halo/congregations.csv');
 const EVENTS = join(ROOT, '.geo/regina/events/events.jsonl');
 const RULES = join(ROOT, 'cities/regina/halo/rules.json');
 const LIBS = join(ROOT, '.geo/regina/halo/libraries.json');
+const AMEN = join(ROOT, '.geo/regina/halo/amenities.json');
 const ID = 'halo';
 
 type Rules = { assumptions?: { dollarsPerParticipant?: number; standing?: number; gathered?: number; turnout?: Record<string, number> }; service?: { peoplePerStaff?: number; parttimeFactor?: number; noStaffCap?: number } };
@@ -57,9 +59,10 @@ const KIND: Record<string, EventKind> = { library: 'library', skating: 'skating'
 const title = (s: string) => s.toLowerCase().replace(/\b(inc|corp|ltd)\.?\s*$/i, '').replace(/(^|[\s(/-])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/\s+/g, ' ').trim();
 
 type Lib = { slug: string; name: string; url: string; address: string; hours: [number, number, number][]; weekly_hours: number; lat: number | null; lon: number | null; visits_year: number; people_open: number; visits_basis: string };
-let cache: { at: number; orgs: Org[]; events: Ev[]; rules: Rules; libs: Lib[] } | undefined;
+type Amen = { id: string; name: string; category: string; lon: number; lat: number; hours: [number, number, number][]; hours_basis: string; people_present_when_open: number; in_mall?: boolean };
+let cache: { at: number; orgs: Org[]; events: Ev[]; rules: Rules; libs: Lib[]; amen: Amen[] } | undefined;
 function load() {
-  const m = Math.max(...[ORGS, EVENTS, RULES, LIBS].map((p) => (existsSync(p) ? statSync(p).mtimeMs : 0)));
+  const m = Math.max(...[ORGS, EVENTS, RULES, LIBS, AMEN].map((p) => (existsSync(p) ? statSync(p).mtimeMs : 0)));
   if (cache && cache.at >= m) return cache;
   const rules: Rules = existsSync(RULES) ? JSON.parse(readFileSync(RULES, 'utf8')) : {};
   const orgs: Org[] = [];
@@ -71,7 +74,8 @@ function load() {
   }
   const events: Ev[] = existsSync(EVENTS) ? readFileSync(EVENTS, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
   const libs: Lib[] = existsSync(LIBS) ? JSON.parse(readFileSync(LIBS, 'utf8')).branches : [];
-  cache = { at: m, orgs, events, rules, libs };
+  const aj = existsSync(AMEN) ? JSON.parse(readFileSync(AMEN, 'utf8')) : null; const amen: Amen[] = aj ? (aj.amenities ?? aj.items ?? aj.features ?? (Array.isArray(aj) ? aj : [])) : [];
+  cache = { at: m, orgs, events, rules, libs, amen };
   return cache;
 }
 
@@ -80,7 +84,7 @@ export default defineAdapter({
   intervalMs: 5 * 60e3,
   staleAfterMs: 3 * 86400e3,
   async poll(ctx) {
-    const { orgs, events, rules, libs } = load(); if (!orgs.length && !events.length) throw new Error('no halo inputs yet');
+    const { orgs, events, rules, libs, amen } = load(); if (!orgs.length && !events.length) throw new Error('no halo inputs yet');
     const a = rules.assumptions ?? {}, perHead = a.dollarsPerParticipant ?? 1200, standing = a.standing ?? 0.05, gathered = a.gathered ?? 0.6;
     const turnout = a.turnout ?? { library: 15, skating: 30, sport: 250, music: 200, arts: 60, family: 40, education: 40, festival: 400, market: 300, community: 40, worship: 80, other: 30 };
     const now = Date.now(), { dow, h } = local(now);
@@ -109,6 +113,13 @@ export default defineAdapter({
       ents.push({ id: `${ID}:rpl-${b.slug}`, kind: 'community', source: ID, basis: 'estimated', label: b.name, lat: b.lat, lon: b.lon, t: now, expires: now + 15 * 60e3,
         props: { status: open ? `Open now, until ${fmt(open[2])}` : 'Closed now', weight: '×1', size: `about ${Math.round(b.people_open)} people inside while open`, visits: `about ${b.visits_year.toLocaleString('en-CA')} a year (${b.visits_basis})`,
           hours: `${b.weekly_hours} hours a week`, address: b.address, url: b.url } });
+    }
+    // private amenities (OSM, ODbL): bars, restaurants, cafés, shops... glow with the people likely inside while open.
+    // A shop inside a mall is already counted in the mall's figure. Not pinned: there are too many, and they are not the halo's subject.
+    for (const a of amen) {
+      if (a.in_mall || a.lat == null) continue;
+      const hrs = a.hours ?? [], open = hrs.some(([d, f, t]) => (d === dow && h >= f && h < t) || (d === (dow + 6) % 7 && t > 24 && h < t - 24));
+      if (open && a.people_present_when_open > 0) pts.push([+a.lat.toFixed(5), +a.lon.toFixed(5), a.people_present_when_open]);
     }
     for (const e of events) {
       const s0 = Date.parse(e.start), e0 = e.end ? Date.parse(e.end) : s0 + 2 * 3600e3;
