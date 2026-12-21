@@ -70,5 +70,29 @@
   },
   "limitations": "Sizes are estimates from spending; gathering hours are typical for each tradition, not each organization's own; event turnout is assumed. Groups meeting in homes have no pin and an offset glow.",
   "adapter": "cities/regina/adapters/community/halo.ts"
+ },
+ {
+  "id": "permits",
+  "name": "Building permits issued (City of Regina Building Permit Report)",
+  "provider": "City of Regina",
+  "category": "development",
+  "docs": "https://openregina.ca/dataset/building-permit-report",
+  "endpoint": "https://openregina.ca/api/3/action/package_show?id=building-permit-report",
+  "dataType": "XLSX per year, weekly updates",
+  "coverage": "City of Regina, 2020 to date",
+  "auth": "none",
+  "pricing": "free",
+  "rateLimit": "one catalogue call and the current year file each night",
+  "updateFrequency": "weekly (Thursdays)",
+  "observedLatency": "up to a week",
+  "license": "Open Government Licence - Regina",
+  "class": "live",
+  "status": "integrated",
+  "tested": {
+   "at": "2026-12-21",
+   "result": "18,034 permits 2020-2026 (week 50); 98.8% placed (address points, parcels, City locator)"
+  },
+  "limitations": "Property owners are not named (the build drops them; the City redacts them from 2026). 223 permits could not be placed.",
+  "adapter": "cities/regina/adapters/development/permits.ts"
  }
 ]
