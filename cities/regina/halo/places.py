@@ -8,6 +8,7 @@ worship (amenity=place_of_worship) and named church buildings, matched to the ch
   mailing-unverified       the address is not in the tax roll (often exempt church land): mapped, flagged for checking
   none-home-address        the mailing address is a home (Residential/Condominium/Multi-Residential): never mapped
   none                     PO box or no address: left off the map, listed for hand placement
+  hand / hand-halo-only    placed by hand (overrides.csv; private_overrides.csv for homes: no pin, neighbourhood centre >= 400 m away)
 
   CITY=regina python places.py <G>      writes <G>/halo/congregations.csv and congregations_review.csv
 """
@@ -81,6 +82,54 @@ def home(a):
     k = KIND.get(addr_key(a))
     return k is not None and bool(re.match(r'(Residential|Condominium|Multi-Residential) \(100', k)), k
 
+# placed by hand: overrides.csv (public buildings, pinned) and <G>/halo/private_overrides.csv (kept out of git: groups that
+# meet in a home). A 'halo-only' place is never pinned; its halo is centred on its neighbourhood and at least 400 m from
+# the house, so the glow sits in the right part of the city without pointing at it.
+import json
+from shapely.geometry import shape, Point
+AP = {}
+for a in csv.DictReader(open(os.path.expanduser('~/regina-data/property/address-points-with-vacancy.csv'), encoding='utf-8-sig')):
+    AP.setdefault(addr_key(a['FULLADDRESS']), (float(a['LONGITUDE']), float(a['LATITUDE'])))
+DA = [(shape(f['geometry']), f['properties']) for f in json.load(open(os.path.expanduser('~/regina-data/boundaries/census-dissemination-areas-2021.geojson')))['features']]
+from rasterio.warp import transform as rtransform
+def da_centre(lon, lat):
+    (ux,), (uy,) = rtransform('EPSG:4326', 'EPSG:26913', [lon], [lat]); p = Point(ux, uy)   # the areas are in UTM 13N
+    for g, pr in DA:
+        if g.contains(p):
+            c = g.representative_point(); (clon,), (clat,) = rtransform('EPSG:26913', 'EPSG:4326', [c.x], [c.y]); return clon, clat
+    return None
+AREAS = [(shape(f['geometry']), f['properties']['name']) for f in json.load(open(os.path.join(os.path.dirname(__file__), '..', 'areas.geojson')))['features']]
+MIN_AWAY = 400.0
+def away(ll):
+    """A home that hosts a group: the halo is centred on its neighbourhood, and never within MIN_AWAY metres of the house."""
+    hx, hn = (float(v) for v in fwd(*ll)); p = Point(*ll)
+    c = next((g.representative_point() for g, _ in AREAS if g.contains(p)), None)
+    cx, cn = (float(v) for v in fwd(c.x, c.y)) if c is not None else (hx + MIN_AWAY, hn)
+    d = float(np.hypot(cx - hx, cn - hn))
+    if d < MIN_AWAY:
+        ux, un = ((cx - hx) / d, (cn - hn) / d) if d > 1 else (1.0, 0.0)
+        cx, cn = hx + ux * MIN_AWAY, hn + un * MIN_AWAY
+    return tuple(float(v) for v in inv(cx, cn))
+BYSTREET = {}
+for k, ll in AP.items():
+    m_ = re.match(r'(\d+) (.+)$', k)
+    if m_: BYSTREET.setdefault(m_.group(2), []).append((int(m_.group(1)), ll))
+def geocode(addr):
+    """The City's address point; if the number is missing, between its same-side neighbours on the block."""
+    k = addr_key(addr)
+    if k in AP: return AP[k], 'exact'
+    m_ = re.match(r'(\d+) (.+)$', k)
+    if not m_: return None, ''
+    num, st = int(m_.group(1)), m_.group(2); side = [(n_, ll) for n_, ll in BYSTREET.get(st, []) if n_ % 2 == num % 2 and abs(n_ - num) < 100]
+    lo = max((t for t in side if t[0] < num), default=None); hi = min((t for t in side if t[0] > num), default=None)
+    if not lo or not hi: return None, ''
+    f = (num - lo[0]) / (hi[0] - lo[0])
+    return (lo[1][0] + (hi[1][0] - lo[1][0]) * f, lo[1][1] + (hi[1][1] - lo[1][1]) * f), 'interpolated'
+OVR = {}
+for path in (os.path.join(os.path.dirname(__file__), 'overrides.csv'), f'{H}/private_overrides.csv'):
+    if os.path.exists(path):
+        for o in csv.DictReader(open(path, encoding='utf-8')): OVR[o['bn']] = o
+
 out, review = [], []
 for r in rows:
     religious = r['inclusion_basis'] != 'faith_based_flag_only'
@@ -104,6 +153,15 @@ for r in rows:
         else: method, x, n, place = 'mailing' if kind is not None else 'mailing-unverified', mx, mn, (kind or '')
     else:
         method, x, n, place = 'none', None, None, ''
+    o = OVR.get(r['bn'])
+    if o:
+        ll, how = geocode(o['address'])
+        if not ll: print('override address not found:', o['name'])
+        elif how == 'interpolated': print('override address interpolated on its block:', o['name'])
+        if ll and o['mode'] == 'halo-only':
+            ll = away(ll); method, place = 'hand-halo-only', ''
+        elif ll: method, place = 'hand', o['address'].title()
+        if ll: x, n = (float(v) for v in fwd(*ll))
     lon, lat = (inv(x, n) if x is not None else (None, None))
     rec = {'bn': r['bn'], 'name': r['operating_name'] or r['legal_name'], 'religious': 'Y' if religious else 'N',
            'category': r['sub_category_desc'] or r['category_desc'], 'denomination_hint': r.get('denomination_hint_from_name', ''),
