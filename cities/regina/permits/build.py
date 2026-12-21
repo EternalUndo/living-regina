@@ -41,10 +41,11 @@ COLS = {'Permit Number': 'permit', 'Permit Application Type': 'type', 'Date Issu
         'Cost of construction:': 'value', 'Estimated Cost of Construction': 'value', 'Number of Units': 'units', 'Number of Stories': 'storeys',
         'Units Lost': 'units_lost', 'Stats Can # of Units Lost': 'units_lost', 'Location': 'location', 'Subdivision Code': 'neighbourhood',
         'Name': 'name', 'Contact Type Description': 'contact_type', 'Construction Type': 'construction_type'}
+CI = {k.rstrip(':').strip().lower(): v for k, v in COLS.items()}
 rows = []
 for year, path, _ in sorted(files):
     ws = openpyxl.load_workbook(path, read_only=True).worksheets[0]
-    it = ws.iter_rows(values_only=True); head = [COLS.get((h or '').strip(), None) for h in next(it)]
+    it = ws.iter_rows(values_only=True); head = [CI.get((h or '').strip().rstrip(':').strip().lower()) for h in next(it)]   # headers vary by year
     for v in it:
         r = {k: x for k, x in zip(head, v) if k}
         if not r.get('permit'): continue
