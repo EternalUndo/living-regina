@@ -72,9 +72,14 @@ owner = {k: bn for k, (_, bn) in claim.items()}
 # a mailing address that is someone's home is never mapped: the tax roll says what kind of property it is
 SUF = {'STREET': 'ST', 'AVENUE': 'AVE', 'CRESCENT': 'CRES', 'DRIVE': 'DR', 'ROAD': 'RD', 'BOULEVARD': 'BLVD', 'PLACE': 'PL',
        'COURT': 'CRT', 'BAY': 'BAY', 'LANE': 'LANE', 'TERRACE': 'TERR', 'WAY': 'WAY', 'EAST': 'E', 'WEST': 'W', 'NORTH': 'N', 'SOUTH': 'S'}
+def ordinal(n):
+    n_ = int(n); return n + ('TH' if 10 <= n_ % 100 <= 20 else {1: 'ST', 2: 'ND', 3: 'RD'}.get(n_ % 10, 'TH'))
 def addr_key(a):
-    w = re.sub(r'[^A-Z0-9 ]', ' ', (a or '').upper()).split()
-    return ' '.join(SUF.get(x, x) for x in w)
+    """One spelling for an address: '808 Assiniboine Ave E' and the City's '808 E ASSINIBOINE AVENUE' meet; '12 Ave' is '12TH AVE'."""
+    w = [SUF.get(x, x) for x in re.sub(r'[^A-Z0-9 ]', ' ', (a or '').upper()).split()]
+    if len(w) > 2 and w[-1] in ('E', 'W', 'N', 'S') and w[0].isdigit(): w = [w[0], w[-1]] + w[1:-1]   # trailing direction
+    w = [ordinal(x) if i > 0 and x.isdigit() and not (i == 1 and len(w) > 2 and w[2].isdigit()) else x for i, x in enumerate(w)]
+    return ' '.join(w)
 KIND = {}
 for t in csv.DictReader(open(os.path.expanduser('~/regina-data/property/tax-roll-2026.csv'), encoding='utf-8')):
     KIND.setdefault(addr_key(t['address'] or t['input_address']), t['property_class'] or '')
@@ -114,10 +119,24 @@ BYSTREET = {}
 for k, ll in AP.items():
     m_ = re.match(r'(\d+) (.+)$', k)
     if m_: BYSTREET.setdefault(m_.group(2), []).append((int(m_.group(1)), ll))
+PARCEL = {}
+for l in open(os.path.expanduser('~/regina-data/boundaries/parcels-2025.geojsonl'), encoding='utf-8'):
+    f_ = json.loads(l); a_ = (f_['properties'].get('address') or '').lstrip('#0123456789 ') if (f_['properties'].get('address') or '').startswith('#') else f_['properties'].get('address')
+    if a_: c_ = shape(f_['geometry']).representative_point(); PARCEL.setdefault(addr_key(a_), (c_.x, c_.y))
 def geocode(addr):
-    """The City's address point; if the number is missing, between its same-side neighbours on the block."""
-    k = addr_key(addr)
-    if k in AP: return AP[k], 'exact'
+    """The City's address point, else its parcel; if the number is missing, between its same-side neighbours on the block."""
+    k = addr_key(re.sub(r',.*$', '', re.sub(r'^(unit|suite|#)\s*\S+\s*[-,]?\s*', '', (addr or '').strip(), flags=re.I)))
+    k = re.sub(r'^(\d+)\s*-\s*(\d+)', r'\2', k)                   # "102-1234 SMITH ST" -> 1234 SMITH ST
+    m0 = re.match(r'(\d+) (?![NESW] )(.+)$', k)
+    for kk in [k] + ([f'{m0.group(1)} {d} {m0.group(2)}' for d in 'NESW'] if m0 else []):   # the City may add a direction
+        if kk in AP: return AP[kk], 'exact' if kk == k else 'exact-direction'
+        if kk in PARCEL: return PARCEL[kk], 'parcel'
+    if m0:
+        for d in 'NESW':
+            ll, how = geocode_block(f'{m0.group(1)} {d} {m0.group(2)}')
+            if ll: return ll, how
+    return geocode_block(k)
+def geocode_block(k):
     m_ = re.match(r'(\d+) (.+)$', k)
     if not m_: return None, ''
     num, st = int(m_.group(1)), m_.group(2); side = [(n_, ll) for n_, ll in BYSTREET.get(st, []) if n_ % 2 == num % 2 and abs(n_ - num) < 100]
@@ -131,6 +150,13 @@ for path in (os.path.join(os.path.dirname(__file__), 'overrides.csv'), f'{H}/pri
         for o in csv.DictReader(open(path, encoding='utf-8')): OVR[o['bn']] = o
 
 RULES = json.load(open(os.path.join(os.path.dirname(__file__), 'rules.json')))
+# where each organization was found to gather, by web search (<G>/halo/lookup/batch*_found.csv: address, kind, source)
+import glob
+FOUND = {}
+for path in sorted(glob.glob(f'{H}/lookup/batch*_found.csv')):
+    for o in csv.DictReader(open(path, encoding='utf-8')): FOUND[o['bn']] = o
+PIN_KINDS = {'own_building', 'rents_church', 'rents_school', 'rents_other_public', 'office_only'}
+GONE_KINDS = {'outside_regina', 'closed', 'online_only'}
 def legal(r): return (r['legal_name'] or '').upper().strip()
 def halo_weight(r):
     name = r['operating_name'] or r['legal_name']
@@ -162,6 +188,17 @@ for r in rows:
         else: method, x, n, place = 'mailing' if kind is not None else 'mailing-unverified', mx, mn, (kind or '')
     else:
         method, x, n, place = 'none', None, None, ''
+    fnd = FOUND.get(r['bn']); src_url = ''
+    if fnd and not OVR.get(r['bn']):
+        if fnd['kind'] in PIN_KINDS and fnd.get('found_address'):
+            ll, how = geocode(fnd['found_address'])
+            if ll: x, n = (float(v) for v in fwd(*ll)); method, place, src_url = f"web-{fnd['kind']}", fnd.get('venue_name') or fnd['found_address'], fnd.get('source_url', '')
+            else: print('found address not geocoded:', r['operating_name'] or r['legal_name'], '|', fnd['found_address'])
+        elif fnd['kind'] == 'home':
+            nb = next((g.representative_point() for g, nm_ in AREAS if nm_.lower() in (fnd.get('note') or '').lower()), None)
+            if nb is not None: x, n = (float(v) for v in fwd(nb.x, nb.y)); method, place = 'web-home-halo-only', ''
+            else: x = n = None; method, place = 'web-home-not-mapped', ''
+        elif fnd['kind'] in GONE_KINDS: x = n = None; method, place = f"off-map-{fnd['kind']}", ''
     o = OVR.get(r['bn'])
     if o:
         ll, how = ((float(o['lon']), float(o['lat'])), 'given') if o.get('lon') else geocode(o['address'])
@@ -177,7 +214,7 @@ for r in rows:
     off = next((v for k, v in RULES['off_map'].items() if legal(r).startswith(k[:30])), '')
     if off: method, lon, lat = 'off-map', None, None
     rec = {'bn': r['bn'], 'halo_weight': w, 'halo_basis': basis, 'size_spend': r.get(RULES['size']['basis']) or r.get('total_expenditures', ''),
-           'held': held, 'name': r['operating_name'] or r['legal_name'], 'religious': 'Y' if religious else 'N',
+           'held': held, 'source_url': src_url, 'name': r['operating_name'] or r['legal_name'], 'religious': 'Y' if religious else 'N',
            'category': r['sub_category_desc'] or r['category_desc'], 'denomination_hint': r.get('denomination_hint_from_name', ''),
            'secular_note': r.get('secular_org_in_religious_category_note', ''),
            'total_expenditures': r.get('total_expenditures', ''), 'total_revenue': r.get('total_revenue', ''),
