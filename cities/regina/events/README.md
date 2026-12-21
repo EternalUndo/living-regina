@@ -9,13 +9,15 @@ First run: 2026-12-21, window 2026-12-21 to 2027-02-19 (60 days). Full numbers a
 
 | file | what |
 |---|---|
-| `sources.csv` | every source checked (43 rows): feed type/URL, robots/terms notes, cadence, volume, works Y/N |
+| `sources.csv` | every source checked (53 rows): feed type/URL, robots/terms notes, cadence, volume, works Y/N |
 | `collect.py` | the collector (single script, Python 3.12, venv in `.venv/`) |
 | `events.jsonl` | normalised events, one JSON object per line |
+| `sports_facilities.json` | static sport-facility layer: 628 points (City ParksAndAmenities + OSM major venues + Currie Field), see below |
 | `rinks.geojson` | outdoor rinks + speed oval + indoor arenas (City Open Data points) joined to the status table on regina.ca/rinks |
 | `summary.md` / `summary.json` | counts by source x category, % geocoded, dropped counts, per-request HTTP log |
 | `ref/city_amenities.geojson` | City Open Data ParksAndAmenities layer 1 (refreshed on each run) |
 | `ref/osm_venues.csv` | 442 named public venues from the local OSM extract (`tools/build_osm_venues.py`) |
+| `ref/osm_sports.csv` | 68 named sport venues (stadium/arena outlines incl. multipolygons) from the OSM extract (`tools/build_osm_sports.py`, ~0.5 GB RAM one-off) |
 | `raw/` | last raw response from each request (lets you re-parse with `--offline`) |
 
 ## Run
@@ -25,6 +27,7 @@ First run: 2026-12-21, window 2026-12-21 to 2027-02-19 (60 days). Full numbers a
 EVENTS_DIR=/home/ubuntu/claude/living-regina/.geo/regina/events /home/ubuntu/claude/living-regina/.geo/regina/events/.venv/bin/python collect.py   # ~2 min, ~65 MB
 .venv/bin/python collect.py --no-html    # only machine-readable feeds (skips the 3 City HTML pages)
 .venv/bin/python collect.py --offline    # re-parse raw/ without network
+.venv/bin/python collect.py --sport-days 366   # window for team season schedules (default 366 days)
 TICKETMASTER_API_KEY=... .venv/bin/python collect.py   # also pulls the Ticketmaster Discovery API
 ```
 
@@ -66,6 +69,49 @@ Rinks: `rinks.geojson` has 99 features (89 outdoor rink/shelter points, 1 speed 
 1 rink that appears only on the status page). All 41 outdoor sites listed were **Closed** on 2026-12-21
 because of warm weather. The status is a snapshot from the moment of the run. The City says it updates
 the page daily during warm spells.
+
+## Sport events and facilities (added 2026-12-21)
+
+Team season schedules are published months ahead, so `cougars`, `cfl` and `redsox` use a longer window
+(`--sport-days`, default 366 days) than the 60-day community window. All are `category: sport`, `basis: scheduled`.
+CFL and Red Sox publish kickoff/first-pitch times only, so `end` is null (not invented).
+
+| source | events (2026-12-21 run) | how |
+|---|---:|---|
+| `cfl` (Roughriders home games + Grey Cup at Mosaic Stadium) | 11 | official cfl.ca/schedule/ page: the schedule data the server renders into the page (`__NUXT_DATA__`). 2027: 1 pre-season (May 14), 9 regular-season (May 21 - Oct 1), 114th Grey Cup (Nov 7). Playoff games appear once the CFL assigns a venue. |
+| `redsox` (Regina Red Sox, WCBL, Currie Field) | 27 | official team schedule page, HTML (behind `--no-html`). Year from the page title, weekday must match. 2027: May 29 - Aug 3. |
+| `cougars` (U of R) | 37 (was 32) | existing Sidearm ICS; the longer window adds the rest of the published feed (to Feb 22). |
+
+Venue points: Mosaic Stadium, Brandt Centre and Co-operators Centre now use their own OSM outline centroids
+(they share one City address point, 1700 Elphinstone); Currie Field uses the City address point for the club's
+published address (750 Winnipeg St N, Mount Pleasant Sport Park).
+
+**Not available (see `sources.csv`):**
+* **Regina Pats (WHL)**: chl.ca / whl.ca / reginapats.com all serve a Cloudflare challenge (not bypassed). The
+  HockeyTech feed needs a key that only exists inside the league's JavaScript (not extracted). REAL's calendar
+  is an internal admin-ajax POST, not a feed. Options: the owner's own free Ticketmaster key
+  (`TICKETMASTER_API_KEY`, connector already here, would also add Brandt Centre concerts), or ask the Pats/REAL for an ICS.
+* **REAL/Co-operators Centre tournaments, curling, ringette**: no feed (REAL as above; Curling Canada and the
+  provincial bodies publish nothing machine-readable for Regina). The 2027 Brier is in Saskatoon.
+* **Saskatchewan Rush (NLL) and Saskatchewan Rattlers (CEBL)** play in Saskatoon, not Regina.
+* **Regina Thunder (CJFL)**: no schedule or feed on its site yet (season Aug-Oct, Leibel Field). **Regina Riot**: domain does not resolve.
+* **Sask Polytech** has no inter-institutional teams. **WCBL league site** (Sportzone): HTML only; the team site is used.
+
+**`sports_facilities.json`** (`{generated, count, note, attribution, facilities: [...]}`); each facility has
+`id` (`city:<GISID>`, `osm:<w|r|n id>` or `addr:...`), `name`, `kind`, `lon`, `lat`, `owner` (City data's
+ASSET_OWNER - City / School Board - or the OSM operator tag; null when no dataset says), `season`, `address`,
+`source`. `season` is the typical-use class of the facility type (summer = outdoor warm-season, winter = ice/snow
+incl. arenas and curling, year-round = indoor), not an operating schedule.
+* 608 from City Open Data ParksAndAmenities: 199 ball diamonds, 119 athletic fields, 105 basketball courts,
+  89 outdoor rink/shelter points, 19 toboggan hills, 11 tennis/pickleball + 7 tennis + 1 indoor tennis,
+  8 arenas, 7 ski trails, 6 crokicurl, 5 outdoor + 3 indoor pools, 4 skate parks, 4 leisure centres
+  (Sandra Schmirler, North West, Sportplex, South), 4 golf, 4 lawn-bowling greens, 3 cricket, 2 curling clubs, etc.
+  Playgrounds, spray pads and neighbourhood/community centres are not included.
+* 8 major venues from OSM: Mosaic Stadium, Brandt Centre, Co-operators Centre, Fieldhouse, Lawson Aquatic
+  Centre, CKHS and Canada Games Athletics Complex (U of R), Leibel Field; plus Currie Field (address point).
+* 11 other named OSM sport venues not within 100 m of / not named like a City point (private golf clubs,
+  YMCAs, Regina Climbing Centre, Lakeshore Tennis Club, Stockman's Arena, West Meadows Raceway, Rink on Wascana...).
+* Callie Curling Club is in neither dataset, so it is missing.
 
 ## Method
 
@@ -116,6 +162,9 @@ the page daily during warm spells.
 * Squarespace sites' robots.txt blocks named AI crawlers (ClaudeBot, GPTBot, ...) and allows `*`. This
   collector is a plain scheduled script with its own UA, not one of those crawlers. If that distinction
   matters to the owner, drop the Science Centre source or ask the Centre.
+* cfl.ca: robots allows all; the terms forbid robots that harvest data "for any commercial purpose". This
+  collector is non-commercial and makes one request per run. Schedule facts only, linked back to cfl.ca.
+* reginaredsox.com: robots allows; no terms found. One request per run; facts only.
 * Ticketmaster (optional): the Discovery API terms require attribution and a key, and limit use to
   5,000 calls/day.
 
@@ -127,9 +176,9 @@ the page daily during warm spells.
   feed; that one source would likely add community-association and festival events too.
 * **FROST 2027** (February, Wascana Centre hub) falls inside the next window but is not captured, except
   for one Conexus brunch.
-* **REAL District** (Brandt Centre, Co-operators Centre, Mosaic Stadium, the winter Farmers' Market,
-  public skates at the Co-operators Centre): HTML only, Crawl-delay 20, and the WP REST has no dates.
-  **Regina Pats**: Cloudflare 403.
+* **REAL District** (Brandt Centre, Co-operators Centre, the winter Farmers' Market, public skates and
+  tournaments at the Co-operators Centre): HTML loaded by an internal admin-ajax POST, Crawl-delay 20, and the
+  WP REST has no dates. **Regina Pats**: Cloudflare challenge; see "Sport events" above.
 * **Downtown BID**: its robots.txt explicitly disallows the calendar exporter, so it was respected and skipped.
   **Warehouse District**: its schedule is an image.
 * **MacKenzie Art Gallery, Casino Regina, The Exchange**: HTML only.

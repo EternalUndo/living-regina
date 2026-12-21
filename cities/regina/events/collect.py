@@ -178,6 +178,11 @@ class Geocoder:
             for ft in json.load(open(p))["features"]:
                 pr = ft["properties"]; lon, lat = ft["geometry"]["coordinates"][:2]
                 self.city.setdefault(pr["NAME"].strip().upper(), (lat, lon, pr.get("ADDRESS")))
+        self.sports = {}   # ref/osm_sports.csv (tools/build_osm_sports.py): stadium/arena outlines from OSM
+        p = os.path.join(REF, "osm_sports.csv")
+        if os.path.exists(p):
+            for r in csv.DictReader(open(p, encoding="utf-8")):
+                self.sports.setdefault(r["name"].lower(), (float(r["lat"]), float(r["lon"])))
 
     def by_address(self, a):
         n = norm_addr(a)
@@ -192,6 +197,9 @@ class Geocoder:
     def by_osm(self, name):
         return self.osm.get(name.lower())
 
+    def by_sports(self, name):
+        return self.sports.get(name.lower())
+
     def by_city(self, name):
         v = self.city.get(name.upper())
         return (v[0], v[1]) if v else None
@@ -203,8 +211,12 @@ VENUES = [
     (r"conexus|jacqui shumiatcher|capital auto theatre|convention hall|theatre lobby", "Conexus Arts Centre", "200 Lakeshore Drive", "addr"),
     (r"kramer imax|sask(atchewan)? science centre", "Saskatchewan Science Centre", "2903 Powerhouse Drive", "addr"),
     (r"royal sask(atchewan)? museum|^rsm$", "Royal Saskatchewan Museum", "2445 Albert Street", "addr"),
-    (r"co-?operators centre", "The Co-operators Centre (REAL)", "1700 Elphinstone Street", "addr"),
-    (r"brandt centre", "Brandt Centre (REAL)", "1700 Elphinstone Street", "addr"),
+    # Brandt Centre and Co-operators Centre share one City address point (1700 Elphinstone), so their own
+    # OSM building outlines are used instead (address point is the fallback).
+    (r"co-?operators centre", "The Co-operators Centre (REAL)", "1700 Elphinstone Street", "sports:The Co-operators Centre"),
+    (r"brandt centre", "Brandt Centre (REAL)", "1700 Elphinstone Street", "sports:Brandt Centre"),
+    (r"mosaic stadium", "Mosaic Stadium", "1734 George Reed Way", "sports:Mosaic Stadium"),
+    (r"currie field", "Currie Field (Mount Pleasant Sport Park)", "750 Winnipeg Street N", "addr"),
     (r"lawson aquatic", "Lawson Aquatic Centre", "1717 Elphinstone Street", "addr"),
     (r"regina fieldhouse|^fieldhouse", "Regina Fieldhouse (Sportplex)", "1717 Elphinstone Street", "addr"),
     (r"centre for kinesiology|ckhs", "Centre for Kinesiology, Health & Sport (U of R)", None, "osm:Centre for Kinesiology, Health & Sport"),
@@ -230,6 +242,9 @@ def resolve_venue(gc, text):
                 ll = gc.by_osm(look[4:]); meth = "venue_table+osm"
             elif look.startswith("city:"):
                 ll = gc.by_city(look[5:]); meth = "venue_table+city_amenity"
+            elif look.startswith("sports:"):
+                ll = gc.by_sports(look[7:]); meth = "venue_table+osm"
+                if not ll and addr: ll, _ = gc.by_address(addr); meth = "venue_table+address_point"
             return name, addr, ll, meth
     return None
 
@@ -373,6 +388,94 @@ def src_cougars(h, win):
         if e["venue_name"]: e["venue_name"] = re.sub(r"^Regina,\s*Sask\.,\s*", "", e["venue_name"])
         e["cost"] = "paid" if "showpass" in e["_text"].lower() or "tickets" in e["_text"].lower() else None
     return evs
+
+def nuxt_payload(page):
+    """Decode the Nuxt 3 SSR data island (<script id="__NUXT_DATA__">, devalue format: one flat JSON array
+    whose objects hold integer indexes into the array) into a resolver function."""
+    m = re.search(r'<script[^>]*id="__NUXT_DATA__"[^>]*>(.*?)</script>', page, re.S)
+    if not m: raise RuntimeError("no __NUXT_DATA__ on page - layout changed")
+    arr = json.loads(m.group(1))
+    def R(x, depth=0):
+        v = arr[x] if isinstance(x, int) and not isinstance(x, bool) else x
+        if depth > 6: return None
+        if isinstance(v, dict): return {k: R(i, depth + 1) for k, i in v.items()}
+        if isinstance(v, list):
+            if v and v[0] in ("Reactive", "ShallowReactive", "Ref", "ShallowRef"): return R(v[1], depth + 1)
+            return [R(i, depth + 1) for i in v]
+        return v
+    return arr, R
+
+def src_cfl(h, win):
+    """Saskatchewan Roughriders (and any CFL game) at Mosaic Stadium - the league's official schedule page
+    cfl.ca/schedule/ (robots: allow all). The old public api.cfl.ca no longer resolves and the page's
+    client-side keys (ECAL, Typesense) are NOT used: we read only the schedule data the server renders
+    into the page (__NUXT_DATA__). Times are the league's UTC kickoffs; no end time is published."""
+    page = h.get("https://cfl.ca/schedule/", "cfl_schedule.html")
+    arr, R = nuxt_payload(page)
+    teams, venues, games = {}, {}, []
+    for i, v in enumerate(arr):
+        if not isinstance(v, dict): continue
+        if "abbreviation" in v and "region_label" in v and "name" in v:
+            t = R(i); teams[t["ID"]] = t
+        elif "grey_cup_capacity" in v and "name" in v:
+            t = R(i); venues[t["ID"]] = t
+        elif "venue_id" in v and "start_at" in v and "home_team_id" in v:
+            games.append(R(i))
+    mosaic = [vid for vid, t in venues.items() if (t.get("name") or "").strip().lower() == "mosaic stadium"]
+    if not mosaic: raise RuntimeError("Mosaic Stadium not in venue list - layout changed")
+    def team(tid):
+        t = teams.get(tid)
+        if not t: return None
+        reg = t.get("region_label") or ""
+        return f"{reg.title() if reg.isupper() and '.' not in reg else reg} {t['name']}".strip()
+    out = []
+    for g in games:
+        if g.get("venue_id") not in mosaic or not g.get("start_at"): continue
+        s = dt.datetime.fromisoformat(g["start_at"].replace("Z", "+00:00"))
+        home, away, kind = team(g.get("home_team_id")), team(g.get("away_team_id")), g.get("kind") or ""
+        if kind == "greyCup": title = "Grey Cup (CFL championship)"
+        elif home and away: title = f"{home} vs {away}"
+        else: title = "CFL playoff game (teams TBD)"
+        if kind == "preseason": title += " (pre-season)"
+        elif kind == "postSeason" and home and away: title += " (playoffs)"
+        out.append(make("cfl", g["ID"], title, s, None, venue="Mosaic Stadium", cost="paid",
+                        url="https://www.cfl.ca/schedule/", hint="!sport"))
+    return out
+
+def src_redsox(h, win):
+    """Regina Red Sox (WCBL) home games at Currie Field - the club's official schedule page (HTML only; no
+    feed exists; the league site wcblbaseball.com (Sportzone) has none either). Dates have no year on the page,
+    so the year comes from the page title ("2027 Schedule") and every date must match its printed weekday."""
+    url = "https://www.reginaredsox.com/gameday/schedule/"
+    page = h.get(url, "redsox_schedule.html")
+    ym = re.search(r"<title>\s*(\d{4}) Schedule", page)
+    if not ym: raise RuntimeError("schedule year not found in page title - layout changed")
+    year = int(ym.group(1)); out = []
+    for b in re.split(r'<div class="game[ "]', page)[1:]:   # one chunk per game card
+        b = b[:6000]
+        link = re.search(r'class="game-link" href="([^"]+)"', b)
+        home = re.search(r'team-home">.*?<h4 class="team-location">(.*?)</h4>', b, re.S)
+        away = re.search(r'team-away">.*?<h4 class="team-location">(.*?)</h4>', b, re.S)
+        date = re.search(r'<span class="date">\s*([A-Za-z]+)\s+([A-Za-z]+)\s+(\d{1,2})\s*</span>', b)
+        tv = re.search(r'<span class="time">(.*?)</span>', b, re.S)
+        if not (home and away and date and tv): continue
+        home, away = clean(home.group(1)), clean(away.group(1))
+        if "red sox" not in home.lower(): continue   # away game
+        venue, _, tm = clean(tv.group(1)).rpartition("/")
+        venue, tm = venue.strip(), tm.strip().lower()
+        wd, mon = date.group(1).lower(), date.group(2).lower()
+        if wd not in WEEKDAYS or mon not in MONTHS: continue
+        try: d = dt.date(year, MONTHS[mon], int(date.group(3)))
+        except ValueError: continue
+        if d.weekday() != WEEKDAYS[wd]: continue   # weekday disagrees with the year: skip, never guess
+        tmm = re.fullmatch(r"(\d{1,2}):(\d{2})\s*([ap])\.?m\.?", tm)
+        if not tmm: continue   # 'TBA' etc.
+        hh = int(tmm.group(1)) % 12 + (12 if tmm.group(3) == "p" else 0)
+        s = dt.datetime(d.year, d.month, d.day, hh, int(tmm.group(2)), tzinfo=TZ)
+        native = (link.group(1).rstrip("/").rsplit("/", 1)[-1] if link else f"{s:%Y%m%dT%H%M}")
+        out.append(make("redsox", native, f"Regina Red Sox vs {away}", s, None,
+                        venue=venue or "Currie Field", cost="paid", url=link.group(1) if link else url, hint="!sport"))
+    return out
 
 def src_uregina(h, win):
     """University of Regina public events - official current.ics (+ current.json for links / 'free' flag)."""
@@ -668,8 +771,96 @@ def fuzzy_row(rows, addr):
         if ratio >= 0.85 and (best is None or ratio > best[0]): best = (ratio, r)
     return best[1] if best else None
 
+# ----------------------------------------------------------------------------- sports facilities (static)
+# City ParksAndAmenities ASSET_TYPE -> (kind, season). season is the typical-use class for the facility type
+# (summer = outdoor warm-season, winter = ice/snow, year-round = indoor), NOT a published operating schedule.
+CITY_SPORT_TYPES = {
+    "BALL DIAMOND": ("ball_diamond", "summer"), "ATHLETIC FIELD": ("athletic_field", "summer"),
+    "BASKETBALL": ("basketball_court", "summer"), "TENNIS_PICKLEBALL": ("tennis_pickleball_court", "summer"),
+    "OUTDOOR TENNIS": ("tennis_court", "summer"), "INDOOR TENNIS": ("indoor_tennis", "year-round"),
+    "OUTDOOR SKATEBOARD PARK": ("skate_park", "summer"), "OUTDOOR POOL": ("outdoor_pool", "summer"),
+    "INDOOR POOL": ("indoor_pool", "year-round"), "LAWN BOWLING": ("lawn_bowling", "summer"),
+    "GOLF COURSE": ("golf_course", "summer"), "CRICKET PITCH": ("cricket_pitch", "summer"),
+    "FRISBEE GOLF": ("disc_golf", "summer"), "BIKE TRACK": ("bike_track", "summer"),
+    "HORSESHOE PITS": ("horseshoe_pits", "summer"), "OUTDOOR FITNESS EQUIPMENT": ("outdoor_fitness", "summer"),
+    "OUTDOOR RINK BOARDED": ("outdoor_rink_boarded", "winter"), "OUTDOOR RINK UNBOARDED": ("outdoor_rink", "winter"),
+    "OUTDOOR RINK SHELTER": ("rink_shelter", "winter"), "SPEED SKATING": ("speed_skating_oval", "winter"),
+    "CROSS-COUNTRY SKI TRAIL": ("cross_country_ski_trail", "winter"), "TOBOGGAN HILLS": ("toboggan_hill", "winter"),
+    "CROKICURL": ("crokicurl", "winter"), "ARENA": ("arena", "winter"), "CURLING CLUB": ("curling_club", "winter"),
+}
+LEISURE_CENTRE_RE = re.compile(r"leisure centre|sportplex", re.I)   # REC_NBHD FACILITY rows that are sport centres
+# Major venues missing from the City layer: (OSM name in ref/osm_sports.csv or ref/osm_venues.csv, display name, kind, season)
+MAJOR_VENUES = [
+    ("Mosaic Stadium", "Mosaic Stadium (Saskatchewan Roughriders)", "stadium", "summer"),
+    ("Brandt Centre", "Brandt Centre (REAL; Regina Pats)", "arena", "year-round"),
+    ("The Co-operators Centre", "The Co-operators Centre (REAL)", "arena", "year-round"),
+    ("Fieldhouse", "Regina Fieldhouse (Sportplex)", "fieldhouse", "year-round"),
+    ("Lawson Aquatic Centre", "Lawson Aquatic Centre (Sportplex)", "indoor_pool", "year-round"),
+    ("Centre for Kinesiology, Health & Sport", "Centre for Kinesiology, Health & Sport (U of R)", "university_sport_centre", "year-round"),
+    ("Canada Games Athletics Complex", "Canada Games Athletics Complex (U of R)", "athletics_track", "summer"),
+    ("Leibel Field", "Leibel Field (Douglas Park)", "football_field", "summer"),
+]
+OSM_SEASON = {"ice_rink": "winter", "pitch": "summer", "golf_course": "summer", "track": "summer", "stadium": "summer"}
+
+def _dist_m(a, b):
+    import math
+    dy = (a[0] - b[0]) * 111320; dx = (a[1] - b[1]) * 111320 * math.cos(math.radians(a[0]))
+    return (dx * dx + dy * dy) ** 0.5
+
+def build_sports_facilities(gc):
+    gj = json.load(open(os.path.join(REF, "city_amenities.geojson")))
+    out = []
+    for ft in gj["features"]:
+        p = ft["properties"]; at = (p.get("ASSET_TYPE") or "").strip()
+        if at in CITY_SPORT_TYPES: kind, season = CITY_SPORT_TYPES[at]
+        elif at == "REC_NBHD FACILITY" and LEISURE_CENTRE_RE.search(p.get("NAME") or ""): kind, season = "leisure_centre", "year-round"
+        else: continue
+        lon, lat = ft["geometry"]["coordinates"][:2]
+        nm = re.sub(r"\s+", " ", (p.get("NAME") or "").strip()).title()
+        det = (p.get("DETAILS") or "").strip()
+        out.append({"id": f"city:{p.get('GISID')}", "name": nm + (f" - {det.title()}" if det and kind in ("ball_diamond", "athletic_field", "lawn_bowling", "cricket_pitch") else ""),
+                    "kind": kind, "lon": round(lon, 6), "lat": round(lat, 6), "owner": (p.get("ASSET_OWNER") or "").title() or None,
+                    "season": season, "address": p.get("ADDRESS"), "asset_type": at, "details": det or None,
+                    "source": "City of Regina Open Data ParksAndAmenities/1 (Open Government Licence - Regina)"})
+    city_pts = [((f["lat"], f["lon"]), f["kind"]) for f in out]
+    city_names = {re.sub(r"[^a-z]", "", f["name"].split(" - ")[0].lower()) for f in out}
+    osm = {}
+    for fn in ("osm_sports.csv", "osm_venues.csv"):
+        pth = os.path.join(REF, fn)
+        if os.path.exists(pth):
+            for r in csv.DictReader(open(pth, encoding="utf-8")): osm.setdefault(r["name"], r)
+    used = set()
+    for oname, disp, kind, season in MAJOR_VENUES:
+        r = osm.get(oname)
+        if not r: print("  sports_facilities: OSM venue missing:", oname); continue
+        used.add(oname)
+        out.append({"id": f"osm:{r['osm_id']}", "name": disp, "kind": kind, "lon": float(r["lon"]), "lat": float(r["lat"]),
+                    "owner": r.get("operator") or None, "season": season, "address": r.get("osm_addr") or None,
+                    "source": f"OpenStreetMap {r['osm_id']} outline centroid ((c) OpenStreetMap contributors, ODbL)"})
+    # Currie Field (Red Sox): not named in OSM or the City layer; the club publishes 750 Winnipeg Street North.
+    ll, n = gc.by_address("750 Winnipeg Street N")
+    if ll:
+        out.append({"id": "addr:750-n-winnipeg-street", "name": "Currie Field (Mount Pleasant Sport Park; Regina Red Sox)",
+                    "kind": "baseball_stadium", "lon": round(ll[1], 6), "lat": round(ll[0], 6), "owner": None, "season": "summer",
+                    "address": n, "source": "address published by reginaredsox.com, point from City of Regina address points"})
+    # any other named OSM sport venue not already represented by a City point within 100 m
+    pth = os.path.join(REF, "osm_sports.csv")
+    for r in (csv.DictReader(open(pth, encoding="utf-8")) if os.path.exists(pth) else []):
+        if r["name"] in used: continue
+        pt = (float(r["lat"]), float(r["lon"]))
+        if any(_dist_m(pt, q) < 100 for q, _ in city_pts): continue
+        if re.sub(r"[^a-z]", "", r["name"].lower()) in city_names: continue   # same facility, City point already kept
+        le = r["kind"].split("=")[-1]
+        kind = (r.get("sport") or {"pitch": "sports_field"}.get(le, le)).split(";")[0] if le in ("pitch", "sports_centre", "ice_rink") else le
+        kind = {"building": "arena"}.get(kind, kind)
+        season = "summer" if kind == "tennis" else OSM_SEASON.get(le, "year-round")
+        out.append({"id": f"osm:{r['osm_id']}", "name": r["name"], "kind": kind, "lon": pt[1], "lat": pt[0],
+                    "owner": r.get("operator") or None, "season": season, "address": r.get("osm_addr") or None,
+                    "source": f"OpenStreetMap {r['osm_id']} ((c) OpenStreetMap contributors, ODbL)"})
+    return out
+
 # ----------------------------------------------------------------------------- dedupe
-SOURCE_RANK = {"conexus": 1, "rsm": 1, "sasksciencecentre": 1, "rpl": 1, "cougars": 1, "city_public_skate": 1,
+SOURCE_RANK = {"cfl": 1, "redsox": 1, "conexus": 1, "rsm": 1, "sasksciencecentre": 1, "rpl": 1, "cougars": 1, "city_public_skate": 1,
                "city_rec": 1, "ywca": 1, "uregina": 2, "nrgi": 2, "ticketmaster": 3}
 
 def dedupe(evs):
@@ -695,22 +886,25 @@ FETCHED_AT = dt.datetime.now(TZ).isoformat(timespec="seconds")
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=60)
+    ap.add_argument("--sport-days", type=int, default=366,
+                    help="window for published team season schedules (CFL, Red Sox, Cougars); default 366")
     ap.add_argument("--no-html", action="store_true")
     ap.add_argument("--offline", action="store_true")
     a = ap.parse_args()
     now = dt.datetime.now(TZ).replace(minute=0, second=0, microsecond=0)
     win = (now.replace(hour=0), now.replace(hour=0) + dt.timedelta(days=a.days))
+    swin = (win[0], win[0] + dt.timedelta(days=max(a.days, a.sport_days)))   # season schedules are published months ahead
     global FETCHED_AT
     if a.offline and os.path.isdir(RAW):   # re-parse: keep the time the cached responses were actually fetched
         FETCHED_AT = dt.datetime.fromtimestamp(max(os.path.getmtime(os.path.join(RAW, f)) for f in os.listdir(RAW)), TZ).isoformat(timespec="seconds")
     h = Polite(offline=a.offline); gc = Geocoder()
     report, allev, rink_page = {}, [], None
 
-    def run(name, fn, default_venue=None):
+    def run(name, fn, default_venue=None, w=None):
         t0 = time.time()
         try:
             evs = fn()
-            for e in evs: geocode(gc, e, default_venue)
+            for e in evs: geocode(gc, e, default_venue); e["_win_end"] = (w or win)[1]
             report[name] = {"ok": True, "events": len(evs), "secs": round(time.time() - t0, 1)}
             allev.extend(evs); print(f"  {name:22s} {len(evs):5d} events")
         except Exception as ex:
@@ -720,7 +914,8 @@ def main():
     run("rpl", lambda: src_rpl(h, win))
     run("conexus", lambda: src_conexus(h, win), "Conexus Arts Centre")
     run("sasksciencecentre", lambda: src_squarespace(h, win, "sasksciencecentre", "https://www.sasksciencecentre.com", "/events-calendar", "family"), "Saskatchewan Science Centre")
-    run("cougars", lambda: src_cougars(h, win))
+    run("cougars", lambda: src_cougars(h, swin), w=swin)
+    run("cfl", lambda: src_cfl(h, swin), "Mosaic Stadium", w=swin)
     run("uregina", lambda: src_uregina(h, win), "University of Regina")
     run("rsm", lambda: src_rsm(h, win), "Royal Saskatchewan Museum")
     run("ywca", lambda: src_mec(h, win, "ywca", "https://ywcaregina.com/?mec-ical-feed=1", "community"))
@@ -732,6 +927,7 @@ def main():
             evs, rink_page = src_city_public_skate(h, win); return evs
         run("city_public_skate", skate)
         run("city_rec", lambda: src_city_rec(h, win, gc))
+        run("redsox", lambda: src_redsox(h, swin), "Currie Field", w=swin)
 
     # privacy + window filter
     dropped = Counter(); kept = []
@@ -741,7 +937,7 @@ def main():
         if PRIVATE_RE.search(txt): dropped["privacy_filter"] += 1; continue
         if CLOSED_RE.search(e["title"]): dropped["closure_notice"] += 1; continue
         s = dt.datetime.fromisoformat(e["start"]); en = dt.datetime.fromisoformat(e["end"]) if e["end"] else s
-        if en < win[0] or s > win[1]: dropped["outside_window"] += 1; continue
+        if en < win[0] or s > e.pop("_win_end", win[1]): dropped["outside_window"] += 1; continue
         kept.append(e)
     evs = dedupe(kept)
     dropped["duplicates"] = len(kept) - len(evs)
@@ -764,15 +960,28 @@ def main():
             print(f"  rinks.geojson          {len(gjr['features'])} features; status {dict(st)}")
         except Exception as ex:
             print("  rinks FAILED:", ex); rinks = {"error": str(ex)}
+    sports = None
+    try:   # static facility layer; uses the amenities layer refreshed by build_rinks (or the cached ref copy)
+        fac = build_sports_facilities(gc)
+        json.dump({"generated": FETCHED_AT, "count": len(fac),
+                   "note": "season = typical-use class of the facility type (summer outdoor / winter ice-snow / year-round indoor), not an operating schedule",
+                   "attribution": ["City of Regina Open Data (Open Government Licence - Regina)", "(c) OpenStreetMap contributors (ODbL)"],
+                   "facilities": fac}, open(os.path.join(HERE, "sports_facilities.json"), "w"), indent=1, ensure_ascii=False)
+        sports = {"facilities": len(fac), "kinds": dict(Counter(f["kind"] for f in fac).most_common()),
+                  "by_source": dict(Counter(f["id"].split(":")[0] for f in fac))}
+        print(f"  sports_facilities.json {len(fac)} facilities")
+    except Exception as ex:
+        print("  sports_facilities FAILED:", ex); sports = {"error": str(ex)}
 
     by_src = Counter(e["source"] for e in evs); by_cat = Counter(e["category"] for e in evs)
     geo = sum(1 for e in evs if e.get("lat") is not None)
-    summary = {"generated": FETCHED_AT, "window": [iso(win[0]), iso(win[1])], "events": len(evs),
+    summary = {"generated": FETCHED_AT, "window": [iso(win[0]), iso(win[1])], "sport_window": [iso(swin[0]), iso(swin[1])],
+               "events": len(evs),
                "geocoded_pct": round(100 * geo / max(1, len(evs)), 1),
                "geocode_methods": dict(Counter(e.get("geocode") or "none" for e in evs)),
                "by_source": dict(by_src.most_common()), "by_category": dict(by_cat.most_common()),
                "by_source_category": {s: dict(Counter(e["category"] for e in evs if e["source"] == s).most_common()) for s in by_src},
-               "dropped": dict(dropped), "sources": report, "rinks": rinks,
+               "dropped": dict(dropped), "sources": report, "rinks": rinks, "sports_facilities": sports,
                "http": [{"status": s, "bytes": b, "url": re.sub(r"apikey=[^&]+", "apikey=***", u)} for s, b, u in h.log]}
     json.dump(summary, open(os.path.join(HERE, "summary.json"), "w"), indent=1)
     write_summary_md(summary)
@@ -796,6 +1005,10 @@ def write_summary_md(sm):
         L.append(f"- {k}: " + (f"ok, {v['events']} raw events" if v.get("ok") else f"not collected - {v.get('error')}"))
     if sm.get("rinks"):
         L += ["", f"rinks.geojson: {sm['rinks']}"]
+    if sm.get("sports_facilities"):
+        L += ["", f"sports_facilities.json: {sm['sports_facilities']}"]
+    if sm.get("sport_window"):
+        L += ["", f"Team season schedules (cougars, cfl, redsox) use the longer window to {sm['sport_window'][1][:10]}."]
     open(os.path.join(HERE, "summary.md"), "w").write("\n".join(L) + "\n")
 
 if __name__ == "__main__":
