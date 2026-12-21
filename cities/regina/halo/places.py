@@ -123,10 +123,20 @@ PARCEL = {}
 for l in open(os.path.expanduser('~/regina-data/boundaries/parcels-2025.geojsonl'), encoding='utf-8'):
     f_ = json.loads(l); a_ = (f_['properties'].get('address') or '').lstrip('#0123456789 ') if (f_['properties'].get('address') or '').startswith('#') else f_['properties'].get('address')
     if a_: c_ = shape(f_['geometry']).representative_point(); PARCEL.setdefault(addr_key(a_), (c_.x, c_.y))
+# buildings whose addresses the City's files lack: address -> the building's point (address_aliases.csv)
+KNOWN = {}
+_ka = os.path.join(os.path.dirname(__file__), 'address_aliases.csv')
+if os.path.exists(_ka):
+    for a in csv.DictReader(open(_ka, encoding='utf-8')): KNOWN[addr_key(a['address'])] = (float(a['lon']), float(a['lat']))
 def geocode(addr):
     """The City's address point, else its parcel; if the number is missing, between its same-side neighbours on the block."""
-    k = addr_key(re.sub(r',.*$', '', re.sub(r'^(unit|suite|#)\s*\S+\s*[-,]?\s*', '', (addr or '').strip(), flags=re.I)))
+    a0 = re.sub(r',.*$', '', re.sub(r'^(unit|suite|#)\s*\S+\s*[-,]?\s*', '', (addr or '').strip(), flags=re.I))
+    a0 = re.sub(r'^(\d+)\s*-\s*(?=\d+(st|nd|rd|th)\b)', r'\1 ', a0, flags=re.I)   # "3540 - 6th Avenue": number, then a numbered street
+    a0 = re.sub(r'^\d+\s*-\s*(?=\d+\s)', '', a0)                                   # "200 - 2151 Scarth": unit, then the number
+    k = addr_key(a0)
     k = re.sub(r'^(\d+)\s*-\s*(\d+)', r'\2', k)                   # "102-1234 SMITH ST" -> 1234 SMITH ST
+    k = re.sub(r'\s+(UNIT|SUITE|STE|BAY)\s+\S+$', '', k)             # "1950 BROAD ST UNIT 200" -> 1950 BROAD ST
+    if k in KNOWN: return KNOWN[k], 'known-building'
     m0 = re.match(r'(\d+) (?![NESW] )(.+)$', k)
     for kk in [k] + ([f'{m0.group(1)} {d} {m0.group(2)}' for d in 'NESW'] if m0 else []):   # the City may add a direction
         if kk in AP: return AP[kk], 'exact' if kk == k else 'exact-direction'
