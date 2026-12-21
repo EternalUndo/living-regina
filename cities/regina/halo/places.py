@@ -242,7 +242,19 @@ for r in rows:
     held = next((v for k, v in RULES['held'].items() if legal(r).startswith(k[:40])), '')
     off = next((v for k, v in RULES['off_map'].items() if legal(r).startswith(k[:30])), '')
     if off: method, lon, lat = 'off-map', None, None
-    rec = {'bn': r['bn'], 'halo_weight': w, 'halo_basis': basis, 'size_spend': r.get(RULES['size']['basis']) or r.get('total_expenditures', ''),
+    ft = float(r.get('fulltime_compensated_positions') or 0); pt = float(r.get('parttime_employees') or 0)
+    if pt > RULES['service']['parttime_max']: pt = 0.0                     # a typed dollar figure, e.g. 85,014 part-time staff
+    nm_all = f"{r['operating_name']} {r['legal_name']}"
+    # a congregation: in CRA's congregation categories (0030-0060) unless its name says it is a service, foundation or office;
+    # in 'Support of Religion' and the like (0070-0090) only if its name says it is a congregation
+    cong_cat = r['category_code'] in ('0030', '0040', '0050', '0060')
+    if r['inclusion_basis'] == 'faith_based_flag_only' or basis != 'faith': congregation = False
+    elif cong_cat: congregation = not re.search(RULES['service']['service_words'], nm_all, re.I)
+    else: congregation = bool(re.search(RULES['service']['congregation_words'], nm_all, re.I))
+    sub = f"{r['category_desc']} {r['sub_category_desc']}"
+    org_type = 'congregation' if congregation else 'service'
+    service_hours = '' if congregation else ('always' if re.search(RULES['service']['residential_pattern'], sub + ' ' + nm_all, re.I) else 'weekday')
+    rec = {'bn': r['bn'], 'halo_weight': w, 'halo_basis': basis, 'org_type': org_type, 'service_hours': service_hours, 'staff_ft': ft, 'staff_pt': pt, 'size_spend': r.get(RULES['size']['basis']) or r.get('total_expenditures', ''),
            'held': held, 'source_url': src_url, 'name': r['operating_name'] or r['legal_name'], 'religious': 'Y' if religious else 'N',
            'category': r['sub_category_desc'] or r['category_desc'], 'denomination_hint': r.get('denomination_hint_from_name', ''),
            'secular_note': r.get('secular_org_in_religious_category_note', ''),

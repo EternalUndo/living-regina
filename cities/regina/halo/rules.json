@@ -49,5 +49,16 @@
       "other": 30
     },
     "_why": "First-pass assumptions (2026-12-21), to be revised: a regular participant is assumed to account for $1,200 of an organization's yearly spending; 60 % of them are present during its typical gathering hours and 5 % at other times; events have an assumed turnout by kind. Typical hours by tradition are in adapters/community/halo.ts. All marked 'estimated' on the map."
+  },
+  "service": {
+    "size": "staff",
+    "peoplePerStaff": 4,
+    "parttimeFactor": 0.5,
+    "parttime_max": 2000,
+    "congregation_words": "church|parish|cathedral|chapel|mosque|masjid|islamic (association|society|centre|center)|synagogue|temple|gurdwara|sikh society|assembly|fellowship|congregation|ministries|ministry|tabernacle|kingdom hall|jehovah|vihara|buddhist|dhamma|hindu|community of christ|mission(?! society)",
+    "residential_pattern": "shelter|housing|care home|special care|senior|manor|lodge|residence|haven|centre of hope",
+    "_why": "Owner's choice (2026-12-21, option 1): service organizations (shelters, housing, care homes, schools, faith-based services, secular community organizations) are sized by the staff they report to CRA: (full-time + 0.5 x part-time) x 4 people served while open. Residential services count as open around the clock; others keep weekday hours. Congregations stay on spending. Part-time counts over 2,000 are treated as typing errors. A service organization that reports no staff falls back to its spending estimate, capped at 50 people, and says so on its card. Congregation test: CRA categories 0030-0060 are congregations unless the name says foundation, housing, college, school, camp, diocese, synod and the like; categories 0070-0090 are congregations only if the name says church, parish, mosque, temple and the like.",
+    "service_words": "foundation|housing|college|school|camp|diocese|synod|archiepiscopal|episcopal corporation|corporation of the|committee|charitable|manor|lodge|special care|seniors?|bible society|outreach",
+    "noStaffCap": 50
   }
 }

@@ -22,8 +22,8 @@ const EVENTS = join(ROOT, '.geo/regina/events/events.jsonl');
 const RULES = join(ROOT, 'cities/regina/halo/rules.json');
 const ID = 'halo';
 
-type Rules = { assumptions?: { dollarsPerParticipant?: number; standing?: number; gathered?: number; turnout?: Record<string, number> } };
-type Org = { bn: string; name: string; w: number; basis: string; spend: number; lat: number; lon: number; pin: boolean; trad: string; method: string; category: string; url: string };
+type Rules = { assumptions?: { dollarsPerParticipant?: number; standing?: number; gathered?: number; turnout?: Record<string, number> }; service?: { peoplePerStaff?: number; parttimeFactor?: number; noStaffCap?: number } };
+type Org = { bn: string; name: string; w: number; basis: string; spend: number; lat: number; lon: number; pin: boolean; trad: string; method: string; category: string; url: string; type: string; hours: string; ft: number; pt: number };
 type Ev = { id: string; source: string; title: string; category: string; start: string; end?: string; venue_name?: string; lat?: number; lon?: number; url?: string; cost?: string | null };
 
 const TZ = 'America/Regina';
@@ -63,7 +63,8 @@ function load() {
   if (existsSync(ORGS)) for (const r of csv(readFileSync(ORGS, 'utf8'))) {
     const lat = +r.lat, lon = +r.lon; if (!r.lat || !Number.isFinite(lat) || r.held) continue;
     orgs.push({ bn: r.bn, name: title(r.name), w: +r.halo_weight || 1, basis: r.halo_basis, spend: Math.max(0, +r.size_spend || 0), lat, lon,
-      pin: !/halo-only/.test(r.place_method), trad: tradition(r), method: r.place_method, category: r.category, url: r.source_url });
+      pin: !/halo-only/.test(r.place_method), trad: r.org_type === 'service' ? (r.service_hours === 'always' ? 'always' : 'office') : tradition(r), method: r.place_method, category: r.category, url: r.source_url,
+      type: r.org_type || 'congregation', hours: r.service_hours, ft: +r.staff_ft || 0, pt: +r.staff_pt || 0 });
   }
   const events: Ev[] = existsSync(EVENTS) ? readFileSync(EVENTS, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
   cache = { at: m, orgs, events, rules };
@@ -80,14 +81,19 @@ export default defineAdapter({
     const turnout = a.turnout ?? { library: 15, skating: 30, sport: 250, music: 200, arts: 60, family: 40, education: 40, festival: 400, market: 300, community: 40, worship: 80, other: 30 };
     const now = Date.now(), { dow, h } = local(now);
     const pts: [number, number, number][] = [], ents: Entity[] = [], evs: CityEvent[] = [];
+    const sv = rules.service ?? {}, perStaff = sv.peoplePerStaff ?? 4, ptf = sv.parttimeFactor ?? 0.5, cap = sv.noStaffCap ?? 50;
     for (const o of orgs) {
-      const people = o.spend / perHead, on = (HOURS[o.trad] ?? []).some(([d, f, t]) => d === dow && h >= f && h < t);
-      const s = o.w * people * (on ? gathered : standing);
+      // congregations: spending at an assumed $ per regular participant; service organizations: staff reported to CRA x people served per staff
+      const staff = o.ft + ptf * o.pt, svc = o.type === 'service';
+      const people = svc ? (staff > 0 ? staff * perStaff : Math.min(cap, o.spend / perHead)) : o.spend / perHead;
+      const on = o.trad === 'always' || (HOURS[o.trad] ?? []).some(([d, f, t]) => d === dow && h >= f && h < t);
+      const s = o.w * people * (on ? (svc ? 1 : gathered) : standing);
       if (s > 0) pts.push([+o.lat.toFixed(5), +o.lon.toFixed(5), +s.toFixed(1)]);
       if (!o.pin) continue;
       ents.push({
         id: `${ID}:${o.bn}`, kind: o.basis === 'faith' ? 'congregation' : 'community', source: ID, basis: 'estimated', label: o.name, lat: o.lat, lon: o.lon, t: now, expires: now + 15 * 60e3,
-        props: { status: on ? 'Gathered now (typical hours)' : 'Between gatherings', weight: `×${o.w}`, size: `about ${Math.round(people)} regular participants (from spending)`, spending: `$${Math.round(o.spend).toLocaleString('en-CA')} a year (CRA)`, category: o.category, placed: o.method.replace(/^web-/, 'found: ').replace(/_/g, ' '), url: o.url || undefined },
+        props: { status: svc ? (on ? (o.trad === 'always' ? 'Open around the clock' : 'Open now (weekday hours)') : 'Closed now (weekday hours)') : on ? 'Gathered now (typical hours)' : 'Between gatherings', weight: `×${o.w}`,
+          size: svc ? (staff > 0 ? `about ${Math.round(people)} people served while open (${o.ft} full-time and ${o.pt} part-time staff, CRA)` : `about ${Math.round(people)} people (from spending; no staff reported, capped at ${cap})`) : `about ${Math.round(people)} regular participants (from spending)`, spending: `$${Math.round(o.spend).toLocaleString('en-CA')} a year (CRA)`, category: o.category, placed: o.method.replace(/^web-/, 'found: ').replace(/_/g, ' '), url: o.url || undefined },
       });
     }
     for (const e of events) {
