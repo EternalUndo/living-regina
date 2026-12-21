@@ -141,11 +141,30 @@ def geocode(addr):
     for kk in [k] + ([f'{m0.group(1)} {d} {m0.group(2)}' for d in 'NESW'] if m0 else []):   # the City may add a direction
         if kk in AP: return AP[kk], 'exact' if kk == k else 'exact-direction'
         if kk in PARCEL: return PARCEL[kk], 'parcel'
+    for kk in [k] + ([re.sub(r'^(\d+) ([NESW]) (.+)$', r'\1 \3 \2', k)] if re.match(r'^\d+ [NESW] ', k) else []):
+        ll, how = city_locator(kk)                       # the City's own live address locator (newer than its open-data file);
+        if ll: return ll, how                            # north-side streets take their direction last ("2ND AVE N")
     if m0:
         for d in 'NESW':
             ll, how = geocode_block(f'{m0.group(1)} {d} {m0.group(2)}')
             if ll: return ll, how
     return geocode_block(k)
+LOC_URL = 'https://opengis.regina.ca/arcgis/rest/services/Locators/AddressLocator/GeocodeServer/findAddressCandidates'
+LOC_CACHE = f'{H}/city_locator_cache.json'
+_lc = json.load(open(LOC_CACHE)) if os.path.exists(LOC_CACHE) else {}
+def city_locator(k):
+    """An exact (score 100) match from the City of Regina's public AddressLocator; answers cached."""
+    if k not in _lc:
+        import urllib.parse, urllib.request, time
+        q = urllib.parse.urlencode({'Street': k, 'outSR': 4326, 'f': 'json'})
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f'{LOC_URL}?{q}', headers={'User-Agent': 'open-data-client/1.0'}), timeout=20) as r_:
+                d = json.load(r_)
+            c = [x for x in d.get('candidates', []) if x.get('score', 0) >= 100]
+            _lc[k] = [c[0]['location']['x'], c[0]['location']['y']] if c else None
+        except Exception: return None, ''
+        time.sleep(0.5); json.dump(_lc, open(LOC_CACHE, 'w'))
+    return (tuple(_lc[k]), 'city-locator') if _lc[k] else (None, '')
 def geocode_block(k):
     m_ = re.match(r'(\d+) (.+)$', k)
     if not m_: return None, ''
