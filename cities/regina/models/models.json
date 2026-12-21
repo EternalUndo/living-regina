@@ -6,6 +6,16 @@
       "base": 2.8,
       "dropBelow": 5.3,
       "credit": "Saskatchewan Legislative Building model made with TerraPrinter (terraprinter.com), from OpenStreetMap data (ODbL) and open elevation data; used under the TerraPrinter licence (free to use, modify, display and share for any purpose)."
+    },
+    {
+      "file": "mosaic-stadium.3mf",
+      "object": "Landmark - Mosaic Stadium",
+      "groundObject": "Land",
+      "id": "59f49281-986c-4f90-b10a-98fdeddc4e06",
+      "building": "Mosaic Stadium",
+      "dropBelow": 4.3,
+      "credit": "Mosaic Stadium model from Mini Skyline (miniskyline.com), an AI-written landmark model; used under the Mini Skyline Output licence (use, modify, display, distribute). Rights in the building's design, its name and marks are not granted by Mini Skyline.",
+      "zScale": "fit"
     }
   ]
 }
