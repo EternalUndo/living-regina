@@ -30,6 +30,7 @@ export const LAYERS: Layer[] = [
   { id: 'counters', name: 'Bike & traffic counters', group: 'Streets', on: false, kinds: ['sensor'], icon: 'dot', color: '#7f8a5d', far: 5, sources: /count/ },
   { id: 'halo-glow', name: 'Community halo', group: 'Community', on: true, icon: 'halo', color: '#e8b04b', far: 99, note: 'estimated' },
   { id: 'pop-glow', name: 'Population density', group: 'Community', on: false, icon: 'dot', color: '#3fb6cc', far: 99, note: 'residents, 2021 census' },
+  { id: 'vacuum', name: 'Border vacuums (Jacobs)', group: 'Community', on: false, icon: 'cone', color: '#8a8794', far: 99, note: 'inferred' },
   { id: 'halo-places', name: 'Congregations & community organizations', group: 'Community', on: true, kinds: ['congregation', 'community'], icon: 'halo', color: '#c98f3a', far: 3.5 },
   { id: 'halo-events', name: 'Public community events', group: 'Community', on: true, events: ['library', 'skating', 'recreation', 'worship', 'sports', 'concert', 'museum', 'lecture', 'festival', 'market', 'community'], icon: 'flag', color: '#d08a4a', far: 6, sources: /^halo$/ },
   { id: 'sports', name: 'Games & matches', group: 'City life', on: true, events: ['sports'], icon: 'ball', color: '#c9574d', far: 16 },

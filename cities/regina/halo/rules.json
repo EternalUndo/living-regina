@@ -60,5 +60,13 @@
     "_why": "Owner's choice (2026-12-21, option 1): service organizations (shelters, housing, care homes, schools, faith-based services, secular community organizations) are sized by the staff they report to CRA: (full-time + 0.5 x part-time) x 4 people served while open. Residential services count as open around the clock; others keep weekday hours. Congregations stay on spending. Part-time counts over 2,000 are treated as typing errors. A service organization that reports no staff falls back to its spending estimate, capped at 50 people, and says so on its card. Congregation test: CRA categories 0030-0060 are congregations unless the name says foundation, housing, college, school, camp, diocese, synod and the like; categories 0070-0090 are congregations only if the name says church, parish, mosque, temple and the like.",
     "service_words": "foundation|housing|college|school|camp|diocese|synod|archiepiscopal|episcopal corporation|corporation of the|committee|charitable|manor|lodge|special care|seniors?|bible society|outreach",
     "noStaffCap": 50
+  },
+  "vacuum": {
+    "damp": 0.6,
+    "fade_m": 110,
+    "crossing_spacing_full_m": 400,
+    "area_full_m2": 40000,
+    "parking_min_m2": 4000,
+    "_why": "Owner asked (2026-12-21) to infer Jacobs border vacuums (Death and Life, ch. 14). Barriers: main-line rail and expressways (strength from the spacing of walkable crossings, full at 400 m or more), parking fields over 4,000 m2, industrial land and rail yards (full at 40,000 m2); fading over 110 m. Halo and simulated pedestrians are damped by 1 - 0.6 x vacuum. A qualitative argument, calibrated by this map: adjust here."
   }
 }

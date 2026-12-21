@@ -9,4 +9,11 @@ V=$ROOT/.geo/venv-world
 [ -s "$G/osm/layers.pkl" ] || { echo "run the plain bake once first (osm extract missing)"; }
 "$V/bin/python" cities/regina/bake/lidar_fetch.py "$G"
 [ -s "$G/lidar/shapes.pkl" ] || { "$V/bin/python" -I cities/regina/bake/lidar_shapes.py "$G" && "$V/bin/python" -I cities/regina/bake/lidar_detail.py "$G" && "$V/bin/python" -I cities/regina/bake/models.py "$G"; }
-exec sh tools/bake/world.sh
+sh tools/bake/world.sh
+# street life, density and border vacuums: their own files beside the tiles (city/s, pop.json, vacuum.json, rec.json)
+E=$ROOT/.geo/regina/events/.venv/bin/python
+[ -x "$E" ] && "$E" -I cities/regina/bake/streets.py "$G" "$OUT"
+"$V/bin/python" -I cities/regina/density/build.py "$OUT"
+"$V/bin/python" -I cities/regina/bake/vacuum.py "$G" "$OUT"
+[ -s "$G/halo/recreation.json" ] && cp "$G/halo/recreation.json" "$OUT/rec.json"
+echo "regina extras done"

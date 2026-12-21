@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Engine } from '../engine/engine.ts';
 import { COMMON_FRAG, U } from '../engine/env.ts';
 import { toX, toZ } from '../../../shared/geo.ts';
-import { haloAt, popAt } from './halo.ts';
+import { haloAt, popAt, vacuumAt } from './halo.ts';
 
 /**
  * Street life at block level (simulated, driven by data): 3D cars on the real streets in the numbers the City's
@@ -176,7 +176,7 @@ export class Streets {
 
     // people: walkers wherever the halo and homes say people are, more by day and in mild weather
     const nearWalk = this.walk.filter((e) => { const E = this.edges[e]; return inR((E.ax + E.bx) / 2, (E.az + E.bz) / 2); });
-    let pw = 0; for (const e of nearWalk) { const E = this.edges[e], mx = (E.ax + E.bx) / 2, mz = (E.az + E.bz) / 2; pw += (E.len / 100) * (0.08 + haloAt(mx, mz) / 400 + popAt(mx, mz) / 4000); }
+    let pw = 0; for (const e of nearWalk) { const E = this.edges[e], mx = (E.ax + E.bx) / 2, mz = (E.az + E.bz) / 2; pw += (E.len / 100) * (0.08 + haloAt(mx, mz) / 400 + popAt(mx, mz) / 4000) * (1 - 0.6 * vacuumAt(mx, mz)); }
     let kidsWant = 0; const openPlay = this.play.filter((g) => inR(g.x, g.z) && hr >= g.open[0] && hr < g.open[1]);
     for (const g of openPlay) kidsWant += g.kids * cold * cold * (dark < 1 ? 0.15 : 1) * 0.5;
     const skaters = this.rinks.filter((r) => r.open && inR(r.x, r.z)), swimmers = this.pools.filter((p) => p.open && inR(p.x, p.z));

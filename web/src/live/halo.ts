@@ -30,6 +30,8 @@ export function updateHalo(env: { points?: [number, number, number][] } | undefi
       }
     }
   }
+  loadVacuum();
+  for (let i = 0; i < N * N; i++) sum[i] *= 1 - VAC_DAMP * vac[i];            // a border vacuum damps the life beside it
   const top = Math.log1p(TOP / REF);
   for (let i = 0; i < N * N; i++) data[i] = Math.min(255, Math.round((255 * Math.log1p(sum[i] / REF)) / top));
   tex.needsUpdate = true;
@@ -65,3 +67,23 @@ function at(a: Float32Array, x: number, z: number) {
 }
 export const haloAt = (x: number, z: number) => at(sum, x, z);
 export const popAt = (x: number, z: number) => { loadPopulation(); return at(psum, x, z); };
+
+/** Border vacuums (city/vacuum.json, after Jacobs ch. 14): 0..1 on the same frame; damps the halo and street life. */
+const VAC_DAMP = 0.6, vac = new Float32Array(N * N), vdata = new Uint8Array(N * N);
+const vtex = new THREE.DataTexture(vdata, N, N, THREE.RedFormat, THREE.UnsignedByteType);
+vtex.magFilter = vtex.minFilter = THREE.LinearFilter; vtex.needsUpdate = true; U.uVacTex.value = vtex;
+let vacLoaded = false;
+export function loadVacuum() {
+  if (vacLoaded) return; vacLoaded = true;
+  fetch('/city/vacuum.json').then((r) => (r.ok ? r.json() : null)).then((d: { cell: number; cells: [number, number, number][] } | null) => {
+    if (!d) return;
+    const px = w / N, pz = h / N, rr = Math.max(1, Math.round(d.cell / px / 2));
+    for (const [x, n, v] of d.cells) {
+      const ci = Math.floor((x - x0) / px), cj = Math.floor((-n - z0) / pz);
+      for (let j = cj - rr; j <= cj + rr; j++) for (let i = ci - rr; i <= ci + rr; i++) if (i >= 0 && j >= 0 && i < N && j < N) vac[j * N + i] = Math.max(vac[j * N + i], v);
+    }
+    for (let i = 0; i < N * N; i++) vdata[i] = Math.round(255 * vac[i]);
+    vtex.needsUpdate = true; last = undefined;                               // redraw the halo with the damping
+  }).catch(() => { vacLoaded = false; });
+}
+export const vacuumAt = (x: number, z: number) => { loadVacuum(); return at(vac, x, z); };
