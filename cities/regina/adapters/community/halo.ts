@@ -24,6 +24,7 @@ const EVENTS = join(ROOT, '.geo/regina/events/events.jsonl');
 const RULES = join(ROOT, 'cities/regina/halo/rules.json');
 const LIBS = join(ROOT, '.geo/regina/halo/libraries.json');
 const AMEN = join(ROOT, '.geo/regina/halo/amenities.json');
+const SCHED = join(ROOT, '.geo/regina/halo/schedules/weekly.csv'), SEVENTS = join(ROOT, '.geo/regina/halo/schedules/events.jsonl');
 const ID = 'halo';
 
 type Rules = { assumptions?: { dollarsPerParticipant?: number; standing?: number; gathered?: number; turnout?: Record<string, number> }; service?: { peoplePerStaff?: number; parttimeFactor?: number; noStaffCap?: number } };
@@ -60,9 +61,10 @@ const title = (s: string) => s.toLowerCase().replace(/\b(inc|corp|ltd)\.?\s*$/i,
 
 type Lib = { slug: string; name: string; url: string; address: string; hours: [number, number, number][]; weekly_hours: number; lat: number | null; lon: number | null; visits_year: number; people_open: number; visits_basis: string };
 type Amen = { id: string; name: string; category: string; lon: number; lat: number; hours: [number, number, number][]; hours_basis: string; people_present_when_open: number; in_mall?: boolean };
-let cache: { at: number; orgs: Org[]; events: Ev[]; rules: Rules; libs: Lib[]; amen: Amen[] } | undefined;
+type Slot = [number, number, number, string];
+let cache: { at: number; orgs: Org[]; events: Ev[]; rules: Rules; libs: Lib[]; amen: Amen[]; slots: Map<string, Slot[]>; sevents: (Ev & { bn?: string })[] } | undefined;
 function load() {
-  const m = Math.max(...[ORGS, EVENTS, RULES, LIBS, AMEN].map((p) => (existsSync(p) ? statSync(p).mtimeMs : 0)));
+  const m = Math.max(...[ORGS, EVENTS, RULES, LIBS, AMEN, SCHED, SEVENTS].map((p) => (existsSync(p) ? statSync(p).mtimeMs : 0)));
   if (cache && cache.at >= m) return cache;
   const rules: Rules = existsSync(RULES) ? JSON.parse(readFileSync(RULES, 'utf8')) : {};
   const orgs: Org[] = [];
@@ -75,7 +77,14 @@ function load() {
   const events: Ev[] = existsSync(EVENTS) ? readFileSync(EVENTS, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
   const libs: Lib[] = existsSync(LIBS) ? JSON.parse(readFileSync(LIBS, 'utf8')).branches : [];
   const aj = existsSync(AMEN) ? JSON.parse(readFileSync(AMEN, 'utf8')) : null; const amen: Amen[] = aj ? (aj.amenities ?? aj.items ?? aj.features ?? (Array.isArray(aj) ? aj : [])) : [];
-  cache = { at: m, orgs, events, rules, libs, amen };
+  const hm = (x: string) => { const [a, b] = (x || '').split(':').map(Number); return a + (b || 0) / 60; };
+  const slots = new Map<string, Slot[]>();
+  if (existsSync(SCHED)) for (const r of csv(readFileSync(SCHED, 'utf8'))) {
+    if (!r.bn || r.day === '' || !r.start) continue;
+    const e = r.end ? hm(r.end) : hm(r.start) + 1.5; (slots.get(r.bn) ?? slots.set(r.bn, []).get(r.bn)!).push([+r.day, hm(r.start), e > hm(r.start) ? e : e + 24, r.kind || 'worship']);
+  }
+  const sevents = existsSync(SEVENTS) ? readFileSync(SEVENTS, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+  cache = { at: m, orgs, events, rules, libs, amen, slots, sevents };
   return cache;
 }
 
@@ -84,7 +93,7 @@ export default defineAdapter({
   intervalMs: 5 * 60e3,
   staleAfterMs: 3 * 86400e3,
   async poll(ctx) {
-    const { orgs, events, rules, libs, amen } = load(); if (!orgs.length && !events.length) throw new Error('no halo inputs yet');
+    const { orgs, events, rules, libs, amen, slots, sevents } = load(); if (!orgs.length && !events.length) throw new Error('no halo inputs yet');
     const a = rules.assumptions ?? {}, perHead = a.dollarsPerParticipant ?? 1200, standing = a.standing ?? 0.05, gathered = a.gathered ?? 0.6;
     const turnout = a.turnout ?? { library: 15, skating: 30, sport: 250, music: 200, arts: 60, family: 40, education: 40, festival: 400, market: 300, community: 40, worship: 80, other: 30 };
     const now = Date.now(), { dow, h } = local(now);
@@ -94,13 +103,18 @@ export default defineAdapter({
       // congregations: spending at an assumed $ per regular participant; service organizations: staff reported to CRA x people served per staff
       const staff = o.ft + ptf * o.pt, svc = o.type === 'service';
       const people = svc ? (staff > 0 ? staff * perStaff : Math.min(cap, o.spend / perHead)) : o.spend / perHead;
-      const on = o.trad === 'always' || (HOURS[o.trad] ?? []).some(([d, f, t]) => d === dow && h >= f && h < t);
-      const s = o.w * people * (on ? (svc ? 1 : gathered) : standing);
+      // published service times where we have them (cities/regina/halo/schedules.py), else typical hours for the tradition
+      const mine = slots.get(o.bn), slot = mine?.find(([d, f, t]) => d === dow && h >= f && h < t);
+      const on = mine ? !!slot : o.trad === 'always' || (HOURS[o.trad] ?? []).some(([d, f, t]) => d === dow && h >= f && h < t);
+      // a weekend main service gathers most of a congregation; a weekday Mass, study, youth group or meal a fraction of it
+      const share = slot ? (slot[3] === 'worship' ? (slot[0] === 0 || slot[0] === 6 ? gathered : 0.15) : 0.2) : gathered;
+      const s = o.w * people * (on ? (svc ? 1 : share) : standing);
       if (s > 0) pts.push([+o.lat.toFixed(5), +o.lon.toFixed(5), +s.toFixed(1)]);
       if (!o.pin) continue;
       ents.push({
         id: `${ID}:${o.bn}`, kind: o.basis === 'faith' ? 'congregation' : 'community', source: ID, basis: 'estimated', label: o.name, lat: o.lat, lon: o.lon, t: now, expires: now + 15 * 60e3,
-        props: { status: svc ? (on ? (o.trad === 'always' ? 'Open around the clock' : 'Open now (weekday hours)') : 'Closed now (weekday hours)') : on ? 'Gathered now (typical hours)' : 'Between gatherings', weight: `×${o.w}`,
+        props: { status: svc ? (on ? (o.trad === 'always' ? 'Open around the clock' : 'Open now (weekday hours)') : 'Closed now (weekday hours)') : on ? (mine ? `Gathered now (${slot?.[3] === 'worship' ? 'service' : slot?.[3]}, published times)` : 'Gathered now (typical hours)') : mine ? 'Between gatherings (published times)' : 'Between gatherings', weight: `×${o.w}`,
+          times: mine ? mine.map(([d, f]) => `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d]} ${Math.floor(f)}:${String(Math.round((f % 1) * 60)).padStart(2, '0')}`).slice(0, 8).join(', ') : undefined,
           size: svc ? (staff > 0 ? `about ${Math.round(people)} people served while open (${o.ft} full-time and ${o.pt} part-time staff, CRA)` : `about ${Math.round(people)} people (from spending; no staff reported, capped at ${cap})`) : `about ${Math.round(people)} regular participants (from spending)`, spending: `$${Math.round(o.spend).toLocaleString('en-CA')} a year (CRA)`, category: o.category, placed: o.method.replace(/^web-/, 'found: ').replace(/_/g, ' '), url: o.url || undefined },
       });
     }
@@ -120,6 +134,14 @@ export default defineAdapter({
       if (a.in_mall || a.lat == null) continue;
       const hrs = a.hours ?? [], open = hrs.some(([d, f, t]) => (d === dow && h >= f && h < t) || (d === (dow + 6) % 7 && t > 24 && h < t - 24));
       if (open && a.people_present_when_open > 0) pts.push([+a.lat.toFixed(5), +a.lon.toFixed(5), a.people_present_when_open]);
+    }
+    const where = new Map(orgs.map((o) => [o.bn, o]));
+    for (const e of sevents) {                                              // dated congregational events, at the church
+      const o = e.bn ? where.get(e.bn) : undefined; if (!o || !o.pin) continue;
+      const s0 = Date.parse(e.start), e0 = e.end ? Date.parse(e.end) : s0 + 1.5 * 3600e3; if (!Number.isFinite(s0) || e0 - s0 > 12 * 3600e3) continue;
+      const live = s0 <= now && now < e0, soon = s0 > now && s0 - now < 3 * 3600e3;
+      if (live) pts.push([o.lat, o.lon, o.w * (turnout.worship ?? 80)]);
+      if (live || soon) evs.push({ id: `${ID}:sched:${e.id}`, kind: 'worship', source: ID, title: e.title, place: o.name, lat: o.lat, lon: o.lon, t: now, start: s0, end: e0, severity: 1, basis: 'scheduled', url: (e as any).source_url, expires: e0, props: {} });
     }
     for (const e of events) {
       const s0 = Date.parse(e.start), e0 = e.end ? Date.parse(e.end) : s0 + 2 * 3600e3;

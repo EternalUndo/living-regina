@@ -73,8 +73,9 @@ class Polite:
             time.sleep(delay - (time.time() - t))
 
     def _robots(self, scheme, host):
-        if host in self.robots:
-            return self.robots[host]
+        key = f"{scheme}://{host}"
+        if key in self.robots:
+            return self.robots[key]
         rp = urllib.robotparser.RobotFileParser()
         note = ""
         try:
@@ -106,22 +107,48 @@ class Polite:
         delay = max(MIN_DELAY, float(cd or 0))
         if cd:
             note += f"; Crawl-delay {cd}"
-        self.robots[host] = (rp, delay)
-        self.robots_notes[host] = note
-        return self.robots[host]
+        self.robots[key] = (rp, delay)
+        self.robots_notes[host if scheme == "https" else key] = note
+        return self.robots[key]
 
     def get(self, url, kind="html", params=None):
+        try:
+            return self._get(url, kind, params)
+        except Blocked as e:
+            if not self.offline:
+                full = url + ("?" + "&".join(f"{k}={quote(str(v))}" for k, v in params.items()) if params else "")
+                key = hashlib.sha1(full.encode()).hexdigest()[:16]
+                d = os.path.join(RAW, re.sub(r"[^a-z0-9.-]", "_", urlparse(full).netloc.lower()))
+                os.makedirs(d, exist_ok=True)
+                open(os.path.join(d, key + ".fail"), "w", encoding="utf-8").write(str(e))
+            raise
+
+    def save_state(self):
+        if self.offline:
+            st = json.load(open(f"{RAW}/_state.json"))
+            self.robots_notes, self.log = st["robots"], [tuple(x) for x in st["log"]]
+        else:
+            os.makedirs(RAW, exist_ok=True)
+            json.dump(dict(robots=self.robots_notes, log=self.log), open(f"{RAW}/_state.json", "w"))
+
+    def _get(self, url, kind="html", params=None):
         full = url + ("?" + "&".join(f"{k}={quote(str(v))}" for k, v in params.items()) if params else "")
         key = hashlib.sha1(full.encode()).hexdigest()[:16]
         u = urlparse(full)
         path = os.path.join(RAW, re.sub(r"[^a-z0-9.-]", "_", u.netloc.lower()), key)
         if self.offline:
+            if os.path.exists(path + ".fail"):
+                raise Blocked(open(path + ".fail", encoding="utf-8").read())
             if not os.path.exists(path):
                 raise Blocked(f"offline: no cache for {full}")
             return open(path, encoding="utf-8").read()
         with self.locks[u.netloc]:
             rp, delay = self._robots(u.scheme, u.netloc)
             if not rp.can_fetch(UA, full):
+                note = self.robots_notes.get(u.netloc if u.scheme == "https" else f"{u.scheme}://{u.netloc}", "")
+                if "unreachable" in note or "challenge" in note or "treated as" in note:
+                    self._log("robots-unavailable", 0, full)
+                    raise Blocked(f"{note} ({full})")
                 self._log("robots-disallow", 0, full)
                 raise Blocked(f"robots.txt disallows {full}")
             self._wait(u.netloc, delay)
@@ -249,7 +276,7 @@ def find_lang(s):
 KIND_RULES = [
     ("youth", r"\byouth\b|\bkids?\b|children|child'?s|sunday school|church school|catechism|teen|junior|\bjr\.?\b|awana|pioneer club|cgit|young adult"),
     ("meal", r"\bmeal|supper|lunch|breakfast|brunch|dinner|soup|food bank|food program|pantry|potluck|perogy|perogies|pyrohy|pancake|kitchen"),
-    ("study", r"bible study|\bstudy\b|\bclass(es)?\b|course|lecture|\btalk\b|seminar|workshop|formation|book club|discussion|lesson|alpha\b|catechesis(?! for)"),
+    ("study", r"halaqa|bible study|\bstudy\b|\bclass(es)?\b|course|lecture|\btalk\b|seminar|workshop|formation|book club|discussion|lesson|alpha\b|catechesis(?! for)"),
     ("worship", r"worship|\bmass\b|liturg|service|vespers|matins|vigil|eucharist|communion|prayer|rosary|adoration|devotion|divine|holy hour|confession|reconciliation|benediction|praise|celebration|gathering|jumu|jummah|salah|kirtan|satsang|puja|aarti|shabbat|chanting|meditation|sermon|evensong|compline|akathist|moleben|blessing of water|theophany|nativity|christmas|easter|feast"),
     ("community", r"concert|recital|fundraiser|bazaar|sale\b|market|tea\b|coffee|social|fellowship|community|celebration|festival|bingo|games?\b|levee|movie|film|open house|craft"),
 ]
@@ -511,7 +538,9 @@ class Out:
 # ============================================================================ generic weekly-time text parser
 SEASONAL = re.compile(r"christmas|easter|good friday|holy (thursday|saturday|week)|ash wednesday|palm sunday|new year|"
                       r"thanksgiving|pentecost sunday|advent|lent(en)?\b|remembrance|canada day|summer (hours|schedule)|"
-                      r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\d{1,2}/\d{1,2}", re.I)
+                      r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?[\s|]{1,5}\d{1,2}(st|nd|rd|th)?\b|\d{1,2}/\d{1,2}|"
+                      r"\bin (the )?(summer|winter|spring|fall)\b|\bgood\b\W*$", re.I)
+PAUSED = re.compile(r"on (a )?break|on hiatus|suspended|paused|cancel+ed|not meeting|resum(e|ing)", re.I)
 NOT_WEEKLY = re.compile(r"\b(first|second|third|fourth|fifth|last|1st|2nd|3rd|4th|5th|every other|alternate|bi-?weekly|"
                         r"monthly|each month|of the month|of each month|occasional|selected|some)\b", re.I)
 OFFICE = re.compile(r"office|hours of operation|open(ing)? hours|\bopen\b|closed|reception|admin|by appointment|"
@@ -535,6 +564,8 @@ def text_slots(text, require_activity=True, need_meridiem=True):
     flat = re.sub(r"\s*\n\s*", " | ", text)
     for m in DAY_FULL_RE.finditer(flat):
         day = DAY_IDX[m.group(1).lower()]
+        if re.search(r"(?i)\d\s*(a\.?m\.?|p\.?m\.?)\s*(,|on|every)?\s*$", flat[max(0, m.start() - 14):m.start()]):
+            continue                   # "<time> <Day>" form - handled by the time-before-day pass
         seg = flat[m.end():m.end() + 70]
         # stop at a different weekday or a sentence end
         stop = len(seg)
@@ -555,23 +586,48 @@ def text_slots(text, require_activity=True, need_meridiem=True):
         before = flat[max(0, m.start() - 70):m.start()]
         if NOT_WEEKLY.search(before[-30:]) or SEASONAL.search(before[-25:]):
             continue
+        # after the first stated time, only follow a plain list ("8:30 am, 10:00 am & 11:30 am"):
+        # the first real word ends the statement, so a later label's time is never attached to this day
+        cands_ = [x for x in (RANGE_RE.search(seg, between_lim.start()), ONE_RE.search(seg, between_lim.start())) if x]
+        fm = min(cands_, key=lambda x: (x.start(), -x.end())) if cands_ else None
+        if fm:
+            pos = fm.end()
+            while True:
+                cm = re.match(r"(?i)\s*[a-z' ]{0,25}?\s*(,|&|\band\b)\s*(?=\d)", seg[pos:])
+                nm = cm and (RANGE_RE.match(seg, pos + cm.end()) or ONE_RE.match(seg, pos + cm.end()))
+                if not cm or not nm or DAY_FULL_RE.search(cm.group(0)) or OFFICE.search(cm.group(0)):
+                    break
+                pos = nm.end()
+            fm = type("F", (), {"end": lambda self, p=pos: p})()
+            wm = re.search(r"(?i)\b(?!(?:am|pm|a\.m|p\.m|and|noon)\b)[a-z]{2,}", seg[fm.end():])
+            if wm:
+                stop2 = fm.end() + wm.start()
+                rest = seg[stop2:]
+                seg = seg[:stop2]
+            else:
+                rest = ""
+        else:
+            rest = ""
         times = parse_times(seg, need_meridiem=need_meridiem)
         if not times:
             continue
-        after = flat[m.end() + stop:m.end() + stop + 60]
+        if need_meridiem and any(e and (e[0] * 60 + e[1]) - (s_[0] * 60 + s_[1]) > 180 for s_, e in times):
+            continue                    # > 3 h "service" is almost always office/opening hours
+        after = (rest + " " + flat[m.end() + stop:m.end() + stop + 60])[:80]
         ctx_label = f"{between} {seg} {after[:50]}"
         ctx = f"{before} {m.group(0)} {seg} {after}"
-        if SEASONAL.search(seg) or NOT_WEEKLY.search(seg):
+        if SEASONAL.search(seg) or NOT_WEEKLY.search(seg) or SEASONAL.search(after[:35]) or SEASONAL.search(before[-40:]):
             continue
-        if OFFICE.search(f"{before[-40:]} {between}"):
+        if OFFICE.search(f"{before[-70:]} {between}") or PAUSED.search(after[:80]):
             continue
-        if require_activity and not ACTIVITY.search(f"{before[-50:]} {ctx_label}"):
+        if require_activity and not ACTIVITY.search(f"{before[-50:]} {m.group(0)}{ctx_label}"):
             continue
         # kind from the words between the day and the time ("Sunday School : 10 am"), else nearby text
         lab = f"{m.group(0)} {between}"
         tail = seg[between_lim.start():][:45]
         kind = (kind_of(lab, default="") if re.search(r"[a-z]{3}", between, re.I) else "") or \
-            kind_of(tail, default="") or kind_of(before[-50:], default="worship")
+            (lambda k: "" if k == "community" else k)(kind_of(after[:45], default="")) or \
+            (lambda k: "worship" if k == "community" else k)(kind_of(before[-50:], default="worship"))
         lang = find_lang(ctx_label)
         for s, e in times[:4]:
             out.append(dict(day=day, start=s, end=e, kind=kind, lang=lang, evidence=clean(f"{m.group(0)} {seg}")[:150]))
@@ -585,14 +641,15 @@ def text_slots(text, require_activity=True, need_meridiem=True):
         if not s:
             continue
         ctx = flat[max(0, m.start() - 60):m.end() + 50]
-        if SEASONAL.search(ctx[40:]) or NOT_WEEKLY.search(ctx) or OFFICE.search(ctx):
+        if SEASONAL.search(ctx[40:]) or NOT_WEEKLY.search(ctx) or OFFICE.search(ctx) or PAUSED.search(ctx):
             continue
         if require_activity and not ACTIVITY.search(ctx):
             continue
         day = DAY_IDX[dname.lower()]
         if any(o["day"] == day and o["start"] == s for o in out):
             continue
-        out.append(dict(day=day, start=s, end=None, kind=kind_of(ctx, "worship"), lang=find_lang(ctx),
+        out.append(dict(day=day, start=s, end=None, kind=kind_of(flat[max(0, m.start() - 60):m.start()], "") or kind_of(ctx, "worship"),
+                        lang=find_lang(ctx),
                         evidence=clean(ctx)[:150]))
     return out
 
@@ -1041,7 +1098,7 @@ def src_sites(P, O, M):
             if LINK_KW.search(txt) or LINK_KW.search(pu.path):
                 score = (3 if re.search(r"worship|service|times|visit|new|sunday|mass|schedule", txt + pu.path, re.I) else 1)
                 links.append((score, full))
-        for _, l in sorted(set(links), key=lambda x: -x[0])[:2]:
+        for _, l in sorted(set(links), key=lambda x: (-x[0], x[1]))[:2]:
             if l.rstrip("/") == url.rstrip("/"):
                 continue
             try:
@@ -1057,7 +1114,17 @@ def src_sites(P, O, M):
             for sl in text_slots("\n".join(html_lines(ph)), require_activity=True):
                 sl["url"] = pu
                 found.append(sl)
-        for sl in dedupe_slots(found):
+        # one slot per (day, start): keep the most specific kind
+        pr = {"worship": 0, "youth": 1, "study": 2, "meal": 3, "community": 4, "other": 5}
+        best = {}
+        for sl in found:
+            k = (sl["day"], sl["start"])
+            if k not in best or pr.get(sl["kind"], 9) < pr.get(best[k]["kind"], 9):
+                best[k] = sl
+        diocesan = {r["bn"] for r in O.weekly if r["source"] in ("archregina", "anglican-quappelle", "oca")}
+        for sl in best.values():
+            if bn in diocesan and sl["kind"] == "worship":
+                continue      # diocesan directory already gives this parish's worship times
             O.add_weekly(S, name, bn, "high", sl["day"], sl["start"], sl["end"], sl["kind"], sl["lang"], sl["url"],
                          note="site text: " + sl["evidence"])
             nslot += 1
@@ -1071,6 +1138,11 @@ def src_sites(P, O, M):
                         return None, None, "none", vname
                     if HOME_RE.search(f"{vname} {vaddr}"):
                         return None, None, "none", vname
+                    own = M.by_bn[_bn]
+                    vt = {t for t in norm_tokens(vname) if len(t) > 3}
+                    if len(vt & own["_ntok"]) < min(2, len(vt) or 1) and not \
+                            (vaddr and re.sub(r"\W", "", vaddr.lower())[:8] in re.sub(r"\W", "", own.get("place_name", "").lower())):
+                        return None, None, "none", vname     # another organisation's venue
                     return ", ".join(x for x in (vname, vaddr, vcity) if x), _bn, "high", vname
                 return None, None, "none", title
             tribe_events(P, O, M, S, f"{urlparse(url).scheme}://{urlparse(url).netloc}", keep_venue=keep)
@@ -1216,10 +1288,19 @@ def write_readme(P, O, M, weekly, events, sm):
     miss = [r for r in faith if r["bn"] not in per]
     A(f"- {len(miss)} mapped religious congregations have no stated time from any source and keep the tradition "
       "estimate: " + ", ".join(sorted(r["name"].title()[:40] for r in miss)) + ".")
-    A("- Lutheran (ELCIC) churches: the synod site refuses this collector (HTTP 403 on every path incl. robots.txt).")
-    A("- Greek Orthodox (gocregina.com): SiteGround captcha on every path; not bypassed.")
-    A("- Knox-Met's event feed is empty (0 events published); only its homepage Sunday time is used.")
-    A("- Ukrainian Catholic parishes have dated services but no stated weekly times in this run.")
+    srcs = sm["sources"]
+    for k, msg in [("elcic-sasksynod", "Lutheran (ELCIC) synod directory unavailable to this collector"),
+                   ("gocregina", "Greek Orthodox (gocregina.com) feed unavailable (bot challenge; not bypassed)"),
+                   ("st-cecilia-gcal", "St. Cecilia Google Calendar not collected"),
+                   ("grace-mennonite-gcal", "Grace Mennonite Google Calendar not collected")]:
+        if srcs.get(k, {}).get("status") == "failed":
+            A(f"- {msg}: " + "; ".join(srcs[k]["notes"])[:300])
+    if srcs.get("knoxmet", {}).get("events", 0) == 0:
+        A("- Knox-Met's Tribe event feed returned no events in the window; only its homepage Sunday time is used.")
+    A("- Recurring dated services in feeds (e.g. skeparchy Sunday Divine Liturgy) are NOT turned into weekly.csv "
+      "slots; use events.jsonl for those parishes.")
+    A("- Site text is the congregation's own statement and may be stale (e.g. seasonal changes); a site that "
+      "lists two campuses (Hillsdale) yields both campuses' times on the one bn.")
     A("- Weekday Masses are included as worship slots (small attendance) - weight them down in the halo if needed.")
     open(f"{OUT}/README.md", "w", encoding="utf-8").write("\n".join(L) + "\n")
 
@@ -1244,6 +1325,7 @@ def main():
         except Exception as e:     # one broken source must not sink the run
             O.src(fn.__name__.replace("src_", ""), status="failed", note=f"crash: {type(e).__name__}: {e}")
         print(f"{fn.__name__:22s} {time.time() - t:6.1f}s  weekly={len(O.weekly)} events={len(O.events)}", flush=True)
+    P.save_state()
     sm = write_all(P, O, M)
     print(json.dumps({k: sm[k] for k in ("weekly_rows", "events", "congregations_with_weekly",
                                           "congregations_with_events", "unmatched_items")}))
