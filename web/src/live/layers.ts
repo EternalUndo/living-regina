@@ -2,7 +2,7 @@ import { CITY } from '../../../shared/city.ts';
 import type { CityEvent, Entity, EntityKind, EventKind } from '../../../shared/model.ts';
 
 /** What can be switched on and off. Anything not listed here still exists in search and the feed. */
-export interface Layer { id: string; name: string; group: 'Moving' | 'Harbor & sky' | 'Streets' | 'City life' | 'Nature' | 'Under the city' | 'World'; on: boolean; /** a baked overlay this layer shows, see overlays.ts */ overlay?: string; kinds?: EntityKind[]; events?: EventKind[]; icon: string; color: string; /** hide glyphs beyond this metres/pixel */ far: number; note?: string; sources?: RegExp; notSources?: RegExp }
+export interface Layer { id: string; name: string; group: 'Moving' | 'Harbor & sky' | 'Streets' | 'Community' | 'City life' | 'Nature' | 'Under the city' | 'World'; on: boolean; /** a baked overlay this layer shows, see overlays.ts */ overlay?: string; kinds?: EntityKind[]; events?: EventKind[]; icon: string; color: string; /** hide glyphs beyond this metres/pixel */ far: number; note?: string; sources?: RegExp; notSources?: RegExp }
 export const LAYERS: Layer[] = [
   { id: 'rail', name: 'Subway & trolleys', group: 'Moving', on: true, kinds: ['subway', 'lightrail'], icon: 'train', color: '#c9574d', far: 99 },
   { id: 'commuter', name: 'Commuter rail & Amtrak', group: 'Moving', on: true, kinds: ['commuter', 'amtrak'], icon: 'train', color: '#80276C', far: 99 },
@@ -27,6 +27,9 @@ export const LAYERS: Layer[] = [
   { id: 'ev', name: 'EV charging & parking', group: 'Streets', on: false, kinds: ['ev', 'parking'], events: ['parking', 'street-cleaning'], icon: 'bolt', color: '#4a9a6a', far: 3.5 },
   { id: 'crashes', name: 'Past crashes', group: 'Streets', on: false, events: ['crash'], icon: 'dot', color: '#a35b4d', far: 5, note: 'historical' },
   { id: 'counters', name: 'Bike & traffic counters', group: 'Streets', on: false, kinds: ['sensor'], icon: 'dot', color: '#7f8a5d', far: 5, sources: /count/ },
+  { id: 'halo-glow', name: 'Community halo', group: 'Community', on: true, icon: 'halo', color: '#e8b04b', far: 99, note: 'estimated' },
+  { id: 'halo-places', name: 'Congregations & community organizations', group: 'Community', on: true, kinds: ['congregation', 'community'], icon: 'halo', color: '#c98f3a', far: 3.5 },
+  { id: 'halo-events', name: 'Public community events', group: 'Community', on: true, events: ['library', 'skating', 'recreation', 'worship', 'sports', 'concert', 'museum', 'lecture', 'festival', 'market', 'community'], icon: 'flag', color: '#d08a4a', far: 6, sources: /^halo$/ },
   { id: 'sports', name: 'Games & matches', group: 'City life', on: true, events: ['sports'], icon: 'ball', color: '#c9574d', far: 16 },
   { id: 'stage', name: 'Concerts, theater & film', group: 'City life', on: true, events: ['concert', 'theater', 'film', 'fireworks', 'parade', 'festival'], icon: 'note', color: '#b0568f', far: 6 },
   { id: 'culture', name: 'Museums, talks & campus', group: 'City life', on: false, events: ['museum', 'lecture', 'university'], icon: 'book', color: '#6f7fb8', far: 4 },

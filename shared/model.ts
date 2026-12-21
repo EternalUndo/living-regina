@@ -20,7 +20,7 @@ export type EntityKind =
   | 'subway' | 'lightrail' | 'commuter' | 'bus' | 'silverline' | 'ferry' | 'amtrak' | 'shuttle'
   | 'aircraft' | 'helicopter' | 'vessel'
   | 'station' | 'bikeshare' | 'camera' | 'parking' | 'ev' | 'bridge' | 'sign' | 'roadsegment'
-  | 'sensor' | 'buoy' | 'gauge' | 'venue' | 'wildlife' | 'satellite' | 'radio' | 'art' | 'place' | 'other';
+  | 'sensor' | 'buoy' | 'gauge' | 'venue' | 'wildlife' | 'satellite' | 'radio' | 'art' | 'place' | 'congregation' | 'community' | 'other';
 
 export const MOVING: ReadonlySet<EntityKind> = new Set<EntityKind>([
   'subway', 'lightrail', 'commuter', 'bus', 'silverline', 'ferry', 'amtrak', 'shuttle', 'aircraft', 'helicopter', 'vessel',
@@ -55,7 +55,7 @@ export type EventKind =
   | 'weather-alert' | 'emergency-alert' | 'flood' | 'lightning' | 'air-quality' | 'water-quality' | 'power-outage' | 'water-main'
   | 'crime-report' | 'fire-report' | '311' | 'permit' | 'development' | 'public-meeting' | 'public-works' | 'business'
   | 'sports' | 'concert' | 'theater' | 'festival' | 'market' | 'museum' | 'university' | 'lecture' | 'parade' | 'fireworks' | 'demonstration' | 'community' | 'film'
-  | 'wildlife' | 'astronomy' | 'satellite-pass' | 'earthquake' | 'internet-outage' | 'launch' | 'news' | 'other';
+  | 'wildlife' | 'astronomy' | 'satellite-pass' | 'earthquake' | 'internet-outage' | 'launch' | 'news' | 'library' | 'skating' | 'recreation' | 'worship' | 'other';
 
 export interface CityEvent {
   id: string;

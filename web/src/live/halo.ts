@@ -1,0 +1,36 @@
+import * as THREE from 'three';
+import { CITY } from '../../../shared/city.ts';
+import { toX, toZ } from '../../../shared/geo.ts';
+import { U } from '../engine/env.ts';
+
+/**
+ * The community halo on the ground: env 'halo' gives points [lat, lon, weighted people]. Each spreads as a soft disc
+ * (a walk of about ten minutes); overlapping halos add with no ceiling, and the sum is shown on a log scale so a corner
+ * with several gatherings stands out from one large one without everything washing out.
+ */
+const N = 512, SIGMA = 260, REF = 60, TOP = 20000;   // tuned 2026-12-21: about 4 % of the frame glows visibly on a weekday afternoon
+const data = new Uint8Array(N * N), sum = new Float32Array(N * N);
+const tex = new THREE.DataTexture(data, N, N, THREE.RedFormat, THREE.UnsignedByteType);
+tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.needsUpdate = true;
+const b = CITY.bounds, x0 = toX(b.west), z0 = toZ(b.north), w = toX(b.east) - x0, h = toZ(b.south) - z0;
+U.uHaloTex.value = tex; U.uHaloBox.value.set(x0, z0, w, h);
+
+let last: unknown;
+export function updateHalo(env: { points?: [number, number, number][] } | undefined) {
+  if (!env || env === last) return; last = env;
+  sum.fill(0);
+  const px = w / N, pz = h / N, rx = Math.ceil((3 * SIGMA) / px), rz = Math.ceil((3 * SIGMA) / pz), k = -1 / (2 * SIGMA * SIGMA);
+  for (const [lat, lon, s] of env.points ?? []) {
+    if (!(s > 0)) continue;
+    const cx = (toX(lon) - x0) / px, cz = (toZ(lat) - z0) / pz;
+    for (let j = Math.max(0, Math.floor(cz - rz)); j <= Math.min(N - 1, Math.ceil(cz + rz)); j++) {
+      const dz = (j + 0.5 - cz) * pz;
+      for (let i = Math.max(0, Math.floor(cx - rx)); i <= Math.min(N - 1, Math.ceil(cx + rx)); i++) {
+        const dx = (i + 0.5 - cx) * px; sum[j * N + i] += s * Math.exp((dx * dx + dz * dz) * k);
+      }
+    }
+  }
+  const top = Math.log1p(TOP / REF);
+  for (let i = 0; i < N * N; i++) data[i] = Math.min(255, Math.round((255 * Math.log1p(sum[i] / REF)) / top));
+  tex.needsUpdate = true;
+}

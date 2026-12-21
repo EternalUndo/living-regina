@@ -1,0 +1,105 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { csv, defineAdapter } from '../../../../server/src/core/adapter.ts';
+import type { CityEvent, Entity, EventKind } from '../../../../shared/model.ts';
+
+/**
+ * The community halo: where people are gathered for community life right now, and how much it lifts the area around.
+ *
+ * Emitters (made by the bake-side scripts in cities/regina/halo and cities/regina/events, refreshed nightly):
+ *  - organizations: CRA registered charities placed at the building where they gather (.geo/regina/halo/congregations.csv),
+ *    weighted by the owner's rules (rules.json: faith 3.32 after the Halo Project's urban median, schools and secular 1)
+ *    and sized by spending (excluding gifts to other charities) at an assumed $ per regular participant;
+ *  - public events (.geo/regina/events/events.jsonl), weight 1, sized by an assumed turnout for their kind.
+ * When an organization is gathered is estimated from typical hours for its tradition (services) or office hours; events
+ * use their published times. The sum, never capped, is sent as env 'halo' for the ground glow; places are entities
+ * ('congregation' / 'community') and events that are on, or start within 3 hours, are City activity.
+ * Groups that meet in a home have no pin, and their glow is centred away from the house (see halo/places.py).
+ */
+const ROOT = join(import.meta.dirname, '../../../..');
+const ORGS = join(ROOT, '.geo/regina/halo/congregations.csv');
+const EVENTS = join(ROOT, '.geo/regina/events/events.jsonl');
+const RULES = join(ROOT, 'cities/regina/halo/rules.json');
+const ID = 'halo';
+
+type Rules = { assumptions?: { dollarsPerParticipant?: number; standing?: number; gathered?: number; turnout?: Record<string, number> } };
+type Org = { bn: string; name: string; w: number; basis: string; spend: number; lat: number; lon: number; pin: boolean; trad: string; method: string; category: string; url: string };
+type Ev = { id: string; source: string; title: string; category: string; start: string; end?: string; venue_name?: string; lat?: number; lon?: number; url?: string; cost?: string | null };
+
+const TZ = 'America/Regina';
+function local(t: number) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+  return { dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday), h: +p.hour + +p.minute / 60 };
+}
+/** Typical gathering hours by tradition: [day of week, from, to] in local hours. Estimates, labelled as such. */
+const HOURS: Record<string, [number, number, number][]> = {
+  christian: [[0, 9, 12.5]], catholic: [[6, 16.5, 18], [0, 8.5, 12.5]], orthodox: [[0, 9, 12.5]], adventist: [[6, 9.5, 12.5]],
+  jewish: [[5, 18, 20], [6, 9.5, 12.5]], muslim: [[5, 12.5, 14.5]], sikh: [[0, 10, 13.5]], hindu: [[0, 10.5, 12.5]], buddhist: [[0, 9, 12]],
+  jw: [[0, 10, 12], [3, 19, 21]], office: [[1, 8.5, 16.5], [2, 8.5, 16.5], [3, 8.5, 16.5], [4, 8.5, 16.5], [5, 8.5, 16.5]],
+};
+function tradition(r: Record<string, string>) {
+  const s = `${r.category} ${r.denomination_hint} ${r.name}`.toLowerCase();
+  if (r.halo_basis === 'school' || r.halo_basis === 'secular' || r.religious === 'N') return 'office';
+  if (/jehovah/.test(s)) return 'jw';
+  if (/catholic|parish|cathedral/.test(s) && !/ukrainian|anglican/.test(s)) return 'catholic';
+  if (/orthodox/.test(s)) return 'orthodox';
+  if (/adventist/.test(s)) return 'adventist';
+  if (/islam|muslim|mosque|masjid/.test(s)) return 'muslim';
+  if (/juda|jewish|synagogue|chabad/.test(s)) return 'jewish';
+  if (/sikh|gurdwara/.test(s)) return 'sikh';
+  if (/hindu|temple|vedic|samaj/.test(s)) return 'hindu';
+  if (/buddh|vihara|dhamma/.test(s)) return 'buddhist';
+  return 'christian';
+}
+const KIND: Record<string, EventKind> = { library: 'library', skating: 'skating', sport: 'sports', music: 'concert', arts: 'museum', family: 'recreation', education: 'lecture', festival: 'festival', market: 'market', community: 'community', worship: 'worship', other: 'community' };
+const title = (s: string) => s.toLowerCase().replace(/\b(inc|corp|ltd)\.?\s*$/i, '').replace(/(^|[\s(/-])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/\s+/g, ' ').trim();
+
+let cache: { at: number; orgs: Org[]; events: Ev[]; rules: Rules } | undefined;
+function load() {
+  const m = Math.max(...[ORGS, EVENTS, RULES].map((p) => (existsSync(p) ? statSync(p).mtimeMs : 0)));
+  if (cache && cache.at >= m) return cache;
+  const rules: Rules = existsSync(RULES) ? JSON.parse(readFileSync(RULES, 'utf8')) : {};
+  const orgs: Org[] = [];
+  if (existsSync(ORGS)) for (const r of csv(readFileSync(ORGS, 'utf8'))) {
+    const lat = +r.lat, lon = +r.lon; if (!r.lat || !Number.isFinite(lat) || r.held) continue;
+    orgs.push({ bn: r.bn, name: title(r.name), w: +r.halo_weight || 1, basis: r.halo_basis, spend: Math.max(0, +r.size_spend || 0), lat, lon,
+      pin: !/halo-only/.test(r.place_method), trad: tradition(r), method: r.place_method, category: r.category, url: r.source_url });
+  }
+  const events: Ev[] = existsSync(EVENTS) ? readFileSync(EVENTS, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+  cache = { at: m, orgs, events, rules };
+  return cache;
+}
+
+export default defineAdapter({
+  id: ID,
+  intervalMs: 5 * 60e3,
+  staleAfterMs: 3 * 86400e3,
+  async poll(ctx) {
+    const { orgs, events, rules } = load(); if (!orgs.length && !events.length) throw new Error('no halo inputs yet');
+    const a = rules.assumptions ?? {}, perHead = a.dollarsPerParticipant ?? 1200, standing = a.standing ?? 0.05, gathered = a.gathered ?? 0.6;
+    const turnout = a.turnout ?? { library: 15, skating: 30, sport: 250, music: 200, arts: 60, family: 40, education: 40, festival: 400, market: 300, community: 40, worship: 80, other: 30 };
+    const now = Date.now(), { dow, h } = local(now);
+    const pts: [number, number, number][] = [], ents: Entity[] = [], evs: CityEvent[] = [];
+    for (const o of orgs) {
+      const people = o.spend / perHead, on = (HOURS[o.trad] ?? []).some(([d, f, t]) => d === dow && h >= f && h < t);
+      const s = o.w * people * (on ? gathered : standing);
+      if (s > 0) pts.push([+o.lat.toFixed(5), +o.lon.toFixed(5), +s.toFixed(1)]);
+      if (!o.pin) continue;
+      ents.push({
+        id: `${ID}:${o.bn}`, kind: o.basis === 'faith' ? 'congregation' : 'community', source: ID, basis: 'estimated', label: o.name, lat: o.lat, lon: o.lon, t: now, expires: now + 15 * 60e3,
+        props: { status: on ? 'Gathered now (typical hours)' : 'Between gatherings', weight: `×${o.w}`, size: `about ${Math.round(people)} regular participants (from spending)`, spending: `$${Math.round(o.spend).toLocaleString('en-CA')} a year (CRA)`, category: o.category, placed: o.method.replace(/^web-/, 'found: ').replace(/_/g, ' '), url: o.url || undefined },
+      });
+    }
+    for (const e of events) {
+      const s0 = Date.parse(e.start), e0 = e.end ? Date.parse(e.end) : s0 + 2 * 3600e3;
+      if (!Number.isFinite(s0) || e0 - s0 > 12 * 3600e3) continue;               // an exhibition running for weeks is not a gathering
+      const live = s0 <= now && now < e0, soon = s0 > now && s0 - now < 3 * 3600e3;
+      if (live && e.lat != null && e.lon != null) pts.push([+e.lat.toFixed(5), +e.lon.toFixed(5), +(1 * (turnout[e.category] ?? 30)).toFixed(1)]);
+      if ((live || soon) && e.lat != null && e.lon != null)
+        evs.push({ id: `${ID}:${e.id}`, kind: KIND[e.category] ?? 'community', source: ID, title: e.title, place: e.venue_name || undefined, lat: e.lat, lon: e.lon, t: now, start: s0, end: e0,
+          severity: 1, basis: 'scheduled', url: e.url, expires: e0, props: { from: e.source, cost: e.cost ?? undefined } });
+    }
+    ctx.setEntities(ents); ctx.setEvents(evs);
+    ctx.env('halo', { points: pts, unit: 'weighted people', note: 'estimated: spending-based size, typical hours, assumed turnout' }, now, 'estimated');
+  },
+});

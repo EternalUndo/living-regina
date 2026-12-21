@@ -46,5 +46,29 @@
   },
   "limitations": "An estimate, not an observation: nobody publishes Wascana ice. Thresholds (15 / 45 °C·days) are judgement for a shallow lake.",
   "adapter": "cities/regina/adapters/water/lake-ice.ts"
+ },
+ {
+  "id": "halo",
+  "name": "Community halo (congregations, community organizations, public events)",
+  "provider": "Canada Revenue Agency charity data; organizations' own sites; Regina Public Library, City of Regina, Royal Saskatchewan Museum, Sask Science Centre, Conexus Arts Centre, University of Regina event feeds",
+  "category": "community",
+  "docs": "cities/regina/halo/rules.json",
+  "endpoint": "local files built nightly: .geo/regina/halo/congregations.csv, .geo/regina/events/events.jsonl",
+  "dataType": "derived: placed charities with weights and spending; normalised public events",
+  "coverage": "City of Regina",
+  "auth": "none",
+  "pricing": "free",
+  "rateLimit": "local; the event collector polls its sources once a night",
+  "updateFrequency": "nightly (events), as rebuilt (organizations)",
+  "observedLatency": "up to a day",
+  "license": "CRA data: Open Government Licence – Canada; City of Regina: Open Government Licence – Regina; OpenStreetMap: ODbL; event listings remain their publishers'",
+  "class": "live",
+  "status": "integrated",
+  "tested": {
+   "at": "2026-12-21",
+   "result": "196 organizations placed; 860 events in 60 days"
+  },
+  "limitations": "Sizes are estimates from spending; gathering hours are typical for each tradition, not each organization's own; event turnout is assumed. Groups meeting in homes have no pin and an offset glow.",
+  "adapter": "cities/regina/adapters/community/halo.ts"
  }
 ]

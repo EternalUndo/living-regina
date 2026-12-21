@@ -29,5 +29,25 @@
   "schools": {
     "category_pattern": "teaching institution|support of schools|education in the arts|schools and education",
     "_why": "Owner's rule (2026-12-21): schools stay weighted x1, faith-based or not."
+  },
+  "assumptions": {
+    "dollarsPerParticipant": 1200,
+    "standing": 0.05,
+    "gathered": 0.6,
+    "turnout": {
+      "library": 15,
+      "skating": 30,
+      "sport": 250,
+      "music": 200,
+      "arts": 60,
+      "family": 40,
+      "education": 40,
+      "festival": 400,
+      "market": 300,
+      "community": 40,
+      "worship": 80,
+      "other": 30
+    },
+    "_why": "First-pass assumptions (2026-12-21), to be revised: a regular participant is assumed to account for $1,200 of an organization's yearly spending; 60 % of them are present during its typical gathering hours and 5 % at other times; events have an assumed turnout by kind. Typical hours by tradition are in adapters/community/halo.ts. All marked 'estimated' on the map."
   }
 }
