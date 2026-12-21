@@ -8,12 +8,21 @@
     "basis": "expenditures_excl_qualified_donee_gifts",
     "_why": "Owner chose a spending basis. Gifts to other charities are left out so money is not counted twice (the recipient glows in its own right); this makes grant-making foundations small by their own measure."
   },
-  "secular_in_religious_category": ["YMCA of Regina Inc.", "YWCA REGINA INC."],
+  "secular_in_religious_category": [
+    "YMCA of Regina Inc.",
+    "YWCA REGINA INC."
+  ],
   "off_map": {
     "KEDLESTON GOSPEL CAMP": "camp outside Regina (Regina mailing address)",
     "LUMSDEN BEACH CAMP INC.": "camp outside Regina (Regina mailing address)"
   },
   "held": {
     "BOARD OF EDUCATION OF THE REGINA ROMAN CATHOLIC SEPARATE SCHOOL DIVISION NO. 81": "publicly funded division running schools city-wide; one glow at its office would swamp the map: awaiting the owner's decision"
+  },
+  "overlap": {
+    "mode": "add",
+    "cap": null,
+    "display": "log",
+    "_why": "Owner's rule (2026-12-21): organizations in the same area amplify each other. Halos are summed with no ceiling, so a block with three congregations and a drop-in centre glows as all four together; the map shows the sum on a log scale so a dense corner stays distinct from a single large congregation instead of everything washing out to white."
   }
 }
