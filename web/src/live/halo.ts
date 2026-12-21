@@ -8,7 +8,7 @@ import { U } from '../engine/env.ts';
  * (a walk of about ten minutes); overlapping halos add with no ceiling, and the sum is shown on a log scale so a corner
  * with several gatherings stands out from one large one without everything washing out.
  */
-const N = 512, SIGMA = 260, REF = 60, TOP = 20000;   // tuned 2026-12-21: about 4 % of the frame glows visibly on a weekday afternoon
+const N = 512, SIGMA = 260, REF = 25, TOP = 6000;   // retuned 2026-12-21 for staff-based service sizes: ~6 % of the frame glows, the busiest places as bright cores
 const data = new Uint8Array(N * N), sum = new Float32Array(N * N);
 const tex = new THREE.DataTexture(data, N, N, THREE.RedFormat, THREE.UnsignedByteType);
 tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.needsUpdate = true;
