@@ -51,8 +51,8 @@ void main(){
   }
   if(m==35){ road=.3; float vis=smoothstep(1.4,.3,px); float tie=step(.55,fract(vAlong/1.6)); float ra=band(abs(vAcross*1.5),.72,.06,px*.6); alb=mix(mix(alb,vec3(.50,.46,.40),.5),mix(vec3(.52,.47,.41)*(.75+.35*tie),vec3(.40,.38,.37),ra),vis); }
   ${'' /* winter */}
-  float plow=road>.5?mix(.55,.12,smoothstep(28.5,31.5,float(m))):1.; float sn=uSnow*plow*smoothstep(.2,.75,N.y)*(.72+.28*smoothstep(.2,.7,rough)); if(m==26||m==37) sn*=.15;
-  alb=mix(alb,vec3(.86,.88,.92),clamp(sn,0.,1.)); alb*=1.-.34*uWet*(1.-sn)*(road>.5||!veg?1.:.45);
+  float plow=road>.5?mix(.55,.12,smoothstep(28.5,31.5,float(m))):1.; float sn=uSnow*plow*smoothstep(.2,.75,N.y)*(.92+.08*smoothstep(.2,.7,rough)); if(m==26||m==37) sn*=.15;
+  alb=mix(alb,vec3(.91,.93,.97),clamp(sn,0.,1.)); alb*=1.-.34*uWet*(1.-sn)*(road>.5||!veg?1.:.45);
   vec3 c=lit(alb,N,vW,1.);
   if(uWet>.02&&!veg&&sn<.5){ vec3 V=normalize(cameraPosition-vW); vec3 R=reflect(-V,normalize(N+vec3(noise(vW.xz*.09)-.5,0.,noise(vW.zx*.09+.4)-.5)*.05)); float fr=.03+.6*pow(1.-max(V.y,0.),5.); c+=sky(R)*fr*uWet*(road>.5?1.:.35); }
   ${'' /* street lamps */}
@@ -89,7 +89,7 @@ void main(){
   if(uSentOn>.5){ vec2 su=(vW.xz-uHaloBox.xy)/uHaloBox.zw; if(su.x>0.&&su.x<1.&&su.y>0.&&su.y<1.){ float sv=texture(uSentTex,su).r*2.-1.; vec3 sc=sv<0.?vec3(.62,.20,.36):vec3(.50,.74,.30); c=mix(c,c*.55+sc*.55,smoothstep(.04,.9,abs(sv))*.85); } }
   ${'' /* Jacobs's border vacuums: a dusky violet, flattened haze along railways, expressways and big single uses */}
   if(uVacOn>.5){ vec2 vu=(vW.xz-uHaloBox.xy)/uHaloBox.zw; if(vu.x>0.&&vu.x<1.&&vu.y>0.&&vu.y<1.){ float vg=texture(uVacTex,vu).r; c=mix(c,vec3(dot(c,vec3(.333)))*vec3(.62,.52,.82),vg*.85); } }
-  if(uHaloOn>.5){ vec2 hu=(vW.xz-uHaloBox.xy)/uHaloBox.zw; if(hu.x>0.&&hu.x<1.&&hu.y>0.&&hu.y<1.){ float hg=texture(uHaloTex,hu).r; c=c*(1.+hg*vec3(.55,.26,-.10))+vec3(1.,.70,.34)*hg*(.07+.55*uLamps); } }
+  if(uHaloOn>.5){ vec2 hu=(vW.xz-uHaloBox.xy)/uHaloBox.zw; if(hu.x>0.&&hu.x<1.&&hu.y>0.&&hu.y<1.){ float hg=texture(uHaloTex,hu).r*(1.-.65*uMini*(1.-uLamps)); c=c*(1.+hg*vec3(.55,.26,-.10))+vec3(1.,.70,.34)*hg*(.07+.55*uLamps); } }
   if(uXray>.01){ float g=max(0.,1.-abs(fract(vW.x/200.)-.5)*200./max(px*1.2,.6))*0.; c=mix(c,c*.32+vec3(.012,.018,.026),uXray); }
   gl_FragColor=vec4(fog(c,vW,cameraPosition),1.);
 }`;

@@ -21,6 +21,8 @@ type Node = { x: number; z: number; out: number[]; sig: boolean; stop: boolean; 
 type Car = { e: number; s: number; dir: 1 | -1; lane: number; v: number; vmax: number; wait: number; col: number };
 type Ped = { e: number; s: number; dir: 1 | -1; side: 1 | -1; v: number; wait: number; tx: number; tz: number; dwell: number; x: number; z: number; mode: 0 | 1 | 2 | 3 | 4 | 5; ax: number; az: number; ph: number; col: number; pants: number; skin: number; hair: number; run?: boolean; yaw?: number };
 type Boat = { x: number; z: number; tx: number; tz: number; v: number; crew: number; ph: number; cols: number[] };
+type Unit = { kind: 'police' | 'ems' | 'fire'; path: number[]; pi: number; s: number; state: 'go' | 'on' | 'back'; until: number; inc: number; x: number; z: number; yaw: number; v: number; wait: number };
+type Inc = { id: number; kind: string; label: string; x: number; z: number; node: number; t0: number; until: number; crash?: [number, number, number][] };
 export type Wx = { tempC?: number; wx?: string; snowMmH?: number; snowDepthM?: number; ice?: number };
 
 const NEAR = 1700, RADIUS = 900, MAX_CARS = 420, MAX_PEDS = 700;
@@ -69,6 +71,9 @@ export class Streets {
   private cars: Car[] = []; private peds: Ped[] = []; private car: Record<'body' | 'glass' | 'wheels', THREE.InstancedMesh>; private fig: Record<'legL' | 'legR' | 'top' | 'head' | 'hair', THREE.InstancedMesh>;
   private boats: Boat[] = []; private lakes: [number, number][][] = []; private tool: Record<'shovel' | 'rake', THREE.InstancedMesh>; private boatMesh: THREE.InstancedMesh; private crew: Record<'top' | 'head', THREE.InstancedMesh>;
   private poles!: THREE.InstancedMesh; private heads!: THREE.InstancedMesh; private lamps!: THREE.InstancedMesh; private signals: { x: number; z: number; yaw: number; node: number; edge: number }[] = [];
+  private incs: Inc[] = []; private units: Unit[] = []; private stations: { kind: string; x: number; z: number }[] = []; private crimeCells: number[][] = []; private crimeCats: string[] = []; private incId = 0; private lastRoll = 0;
+  private van!: THREE.InstancedMesh; private truck!: THREE.InstancedMesh; private smoke!: THREE.InstancedMesh; private note!: HTMLDivElement; private demo!: HTMLButtonElement;
+  private furn: Record<'stop' | 'bench' | 'planter' | 'green', THREE.InstancedMesh>; private furnDirty = false;
   private zebra: THREE.InstancedMesh; private zebraN = 0; private zebraDirty = false; private xings: { x: number; z: number; ux: number; uz: number; w: number }[] = [];
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private sc = new THREE.Vector3(1, 1, 1); private col = new THREE.Color();
   on = true;
@@ -79,17 +84,32 @@ export class Streets {
     this.car = { body: inst(cp.body, MAX_CARS, 1), glass: inst(cp.glass, MAX_CARS, 1), wheels: inst(cp.wheels, MAX_CARS) };
     this.fig = { legL: inst(fp.leg, MAX_PEDS), legR: inst(fp.leg, MAX_PEDS), top: inst(fp.top, MAX_PEDS), head: inst(fp.head, MAX_PEDS), hair: inst(fp.hair, MAX_PEDS) };
     const handle = () => { const c = new THREE.CylinderGeometry(0.02, 0.02, 1.2, 4); c.translate(0, -0.6, 0); return c.toNonIndexed(); };
-    const blade = new THREE.BoxGeometry(0.36, 0.03, 0.32); blade.translate(0, -1.2, 0.1); const head = new THREE.BoxGeometry(0.55, 0.05, 0.06); head.translate(0, -1.2, 0.03);
+    const blade = new THREE.BoxGeometry(0.5, 0.05, 0.46); blade.translate(0, -1.2, 0.1); const head = new THREE.BoxGeometry(0.55, 0.05, 0.06); head.translate(0, -1.2, 0.03);
     this.tool = { shovel: inst(mergeGeometries([handle(), blade.toNonIndexed()])!, 300), rake: inst(mergeGeometries([handle(), head.toNonIndexed()])!, 300) };
     const shell = new THREE.CylinderGeometry(0.22, 0.22, 1, 8); shell.rotateX(Math.PI / 2); shell.scale(1, 0.5, 1); this.boatMesh = inst(shell.toNonIndexed(), 40, 1);
     this.crew = { top: inst(fp.top, 200), head: inst(fp.head, 200) };
     fetch('/city/water.json').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) this.lakes = d.lakes.map((l: { ring: [number, number][] }) => l.ring.map(([x, n]) => [x, -n] as [number, number])); }).catch(() => {});
+    // street furniture: a sign at every real bus stop (GTFS); benches and planters along pedestrian malls
+    const sp = new THREE.CylinderGeometry(0.05, 0.05, 2.7, 5); sp.translate(0, 1.35, 0); const plate = new THREE.BoxGeometry(0.06, 0.5, 0.42); plate.translate(0, 2.45, 0);
+    const seat = new THREE.BoxGeometry(1.8, 0.08, 0.5); seat.translate(0, 0.46, 0); const backr = new THREE.BoxGeometry(1.8, 0.4, 0.06); backr.translate(0, 0.72, -0.22); const legs = new THREE.BoxGeometry(1.6, 0.42, 0.4); legs.translate(0, 0.21, 0); legs.scale(1, 1, 0.3);
+    const box = new THREE.BoxGeometry(1.2, 0.6, 1.2); box.translate(0, 0.3, 0); const bush = new THREE.SphereGeometry(0.62, 7, 5); bush.scale(1, 0.7, 1); bush.translate(0, 0.75, 0);
+    this.furn = { stop: inst(mergeGeometries([sp.toNonIndexed(), plate.toNonIndexed()])!, 1500), bench: inst(mergeGeometries([seat.toNonIndexed(), backr.toNonIndexed(), legs.toNonIndexed()])!, 600), planter: inst(box.toNonIndexed(), 600), green: inst(bush.toNonIndexed(), 600) };
     const zg = new THREE.BoxGeometry(0.55, 0.04, 3.4); this.zebra = inst(zg.toNonIndexed(), 8000);
     const pole = new THREE.CylinderGeometry(0.09, 0.11, 5.2, 6); pole.translate(0, 2.6, 0); const arm = new THREE.BoxGeometry(0.1, 0.1, 3.2); arm.translate(0, 5.0, 1.6);
     this.poles = inst(mergeGeometries([pole.toNonIndexed(), arm.toNonIndexed()])!, 1600);
     const shead = new THREE.BoxGeometry(0.36, 1.05, 0.3); shead.translate(0, 4.4, 3.05); this.heads = inst(shead.toNonIndexed(), 1600);
     const lamp = new THREE.SphereGeometry(0.13, 8, 6); lamp.translate(0, 0, 0); this.lamps = inst(lamp.toNonIndexed(), 1600);
     (this.lamps.material as THREE.ShaderMaterial).fragmentShader = COMMON_FRAG + 'varying vec3 vC; varying vec3 vN; varying vec3 vW; void main(){ gl_FragColor=vec4(fog(vC*(1.4+1.6*uLamps),vW,cameraPosition),1.); }';
+    const vg = new THREE.BoxGeometry(5.8, 2.4, 2.2); vg.translate(0, 1.45, 0); this.van = inst(mergeGeometries([vg.toNonIndexed(), cp.wheels.clone()])!, 20, 1);
+    const tg = new THREE.BoxGeometry(9.5, 2.9, 2.5); tg.translate(0, 1.75, 0); this.truck = inst(mergeGeometries([tg.toNonIndexed(), cp.wheels.clone()])!, 20, 1);
+    const sm = new THREE.SphereGeometry(1, 7, 5); this.smoke = inst(sm.toNonIndexed(), 400);
+    fetch('/city/stations.json').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) this.stations = d.stations.map((q: { kind: string; x: number; n: number }) => ({ kind: q.kind, x: q.x, z: -q.n })); }).catch(() => {});
+    fetch('/city/crime.json').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) { this.crimeCells = d.cells; this.crimeCats = d.categories; } }).catch(() => {});
+    this.note = document.createElement('div'); Object.assign(this.note.style, { position: 'fixed', right: '18px', bottom: '64px', maxWidth: '320px', padding: '8px 12px', borderRadius: '10px', background: 'rgba(24,26,30,.86)', color: '#f2efe8', font: '13px/1.35 system-ui, sans-serif', display: 'none', zIndex: '20' });
+    this.demo = document.createElement('button'); this.demo.textContent = 'Simulate an incident here';
+    Object.assign(this.demo.style, { position: 'fixed', right: '18px', bottom: '22px', padding: '7px 12px', borderRadius: '999px', border: '0', background: 'rgba(24,26,30,.86)', color: '#f2efe8', font: '13px system-ui, sans-serif', cursor: 'pointer', display: 'none', zIndex: '20' });
+    this.demo.onclick = () => this.incident(undefined, this.en.rig.pose.x, this.en.rig.pose.z, true);
+    document.body.append(this.note, this.demo);
     const zm = this.zebra.material as THREE.Material; zm.polygonOffset = true; zm.polygonOffsetFactor = -4; zm.polygonOffsetUnits = -16;   // above the road overlay, which is itself pulled forward
     fetch('/city/s/index.json').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) this.index = new Set(d.tiles.map((t: number[]) => `${t[0]}_${t[1]}`)); }).catch(() => {});
     fetch('/city/rec.json').then((r) => (r.ok ? r.json() : null)).then((d) => d && this.recreation(d)).catch(() => {});
@@ -143,6 +163,7 @@ export class Streets {
       if (c.k === 'traffic_signals' || c.k === 'crossing') { this.nodes[i].xing = true; this.zebraDirty = true; }
     }
     for (const d of t.dest) this.dest.push({ x: d.x, z: -d.n, k: d.k });
+    this.furnDirty = true;
   }
 
   /** green for travel along the x axis on even half-minutes, along z on odd (each signal offset by its position) */
@@ -171,9 +192,9 @@ export class Streets {
   update(dt: number, wall: number, wx: Wx = {}) {
     const tempC = wx.tempC ?? -5;
     const pose = this.en.rig.pose, near = this.on && pose.dist < NEAR;
-    this.en.post.mini = 1 - Math.min(1, Math.max(0, (pose.dist - 500) / 1300));   // the model-photo look, from about 1.8 km in
+    this.en.post.mini = U.uMini.value = 1 - Math.min(1, Math.max(0, (pose.dist - 500) / 1300));   // the model-photo look, from about 1.8 km in
     U.uTrafficOn.value = near ? 0 : 1;                                       // 3D cars replace the painted traffic up close
-    if (!near) { for (const im of [...Object.values(this.car), ...Object.values(this.fig), ...Object.values(this.tool), ...Object.values(this.crew), this.boatMesh, this.zebra, this.poles, this.heads, this.lamps]) im.count = 0; this.cars.length = 0; this.peds.length = 0; this.boats.length = 0; return; }
+    if (!near) { for (const im of Object.values(this.furn)) im.visible = false; for (const im of [...Object.values(this.car), ...Object.values(this.fig), ...Object.values(this.tool), ...Object.values(this.crew), this.boatMesh, this.zebra, this.poles, this.heads, this.lamps, this.van, this.truck, this.smoke]) im.count = 0; this.cars.length = 0; this.peds.length = 0; this.boats.length = 0; this.van.count = this.truck.count = this.smoke.count = 0; this.demo.style.display = 'none'; return; }
     dt = Math.min(dt, 0.1); this.load(pose.x, pose.z);
     const t = performance.now() / 1000, d = new Date(wall), hr = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Regina', hour: 'numeric', hourCycle: 'h23' }).format(d)) + d.getMinutes() / 60, hi = Math.floor(hr) % 24;
     const cx = pose.x, cz = pose.z, R2 = RADIUS * RADIUS, inR = (x: number, z: number) => (x - cx) ** 2 + (z - cz) ** 2 < R2;
@@ -285,7 +306,86 @@ export class Streets {
         const N2 = this.edges[n2]; p.e = n2; p.dir = N2.a === endNode ? 1 : -1; p.s = p.dir === 1 ? 0 : N2.len;
       }
     }
+    this.demo.style.display = 'block';
+    // incidents at their real frequency in view (rolled once a second), and the responses to them
+    if (t - this.lastRoll > 1) {
+      this.lastRoll = t;
+      const vkm = nearDrive.reduce((a, e) => a + (this.edges[e].adt * this.edges[e].len) / 1000, 0);   // vehicle-km a day in view
+      if (Math.random() < (vkm * 2.5e-6) / 86400) this.incident('collision', cx, cz);
+      let crimeRate = 0; const near: number[][] = [];
+      for (const c of this.crimeCells) { const dx = c[0] - cx, dz = -c[1] - cz; if (dx * dx + dz * dz < R2) { crimeRate += c[2] * 0.01; near.push(c); } }   // reports a year in view (100 m cells)
+      if (near.length && Math.random() < crimeRate / 31.5e6) {
+        const tot = near.reduce((a, c) => a + c[2], 0); let r = Math.random() * tot, cell = near[0]; for (const c of near) { r -= c[2]; if (r <= 0) { cell = c; break; } }
+        let rr = Math.random() * cell[2], cat = this.crimeCats[0]; for (let i = 0; i < this.crimeCats.length; i++) { rr -= cell[3 + i]; if (rr <= 0) { cat = this.crimeCats[i]; break; } }
+        this.incident(cat, cell[0] + (Math.random() - 0.5) * 100, -cell[1] + (Math.random() - 0.5) * 100);
+      }
+      if (Math.random() < ((Math.PI * RADIUS * RADIUS) / 1e6) * (300 / 180) / 31.5e6) this.incident('fire', cx, cz);   // ~300 fires a year over ~180 km2
+    }
+    this.respond(dt, t);
     this.draw(t);
+  }
+  /** a simulated incident near (x, z): never a real one, never a real location */
+  private incident(kind: string | undefined, x: number, z: number, demo = false) {
+    if (!this.nodes.length) return;
+    const KINDS: [string, number][] = [['collision', 3], ['assault', 2], ['break_and_enter', 2], ['theft', 2], ['robbery', 1], ['mischief', 1], ['fire', 1]];
+    if (!kind) { const tot = KINDS.reduce((a, k) => a + k[1], 0); let r = Math.random() * tot; kind = KINDS[0][0]; for (const [k, w] of KINDS) { r -= w; if (r <= 0) { kind = k; break; } } }
+    let best = -1, bd = Infinity;                                            // the nearest street node (a junction for collisions)
+    for (let i = 0; i < this.nodes.length; i++) { const nd = this.nodes[i], dr = nd.out.filter((e) => this.edges[e].c <= 5).length; if (!dr || (kind === 'collision' && dr < 3)) continue;
+      const d = (nd.x - x) ** 2 + (nd.z - z) ** 2 + (demo ? 0 : Math.random() * 4e4); if (d < bd) { bd = d; best = i; } }
+    if (best < 0) return;
+    const nd = this.nodes[best], now = performance.now() / 1000, id = ++this.incId;
+    const LABEL: Record<string, string> = { collision: 'a collision', assault: 'an assault', break_and_enter: 'a break-in', theft: 'a theft', theft_from_vehicle: 'a theft from a vehicle', auto_theft: 'a stolen vehicle', robbery: 'a robbery', mischief: 'mischief', other: 'a call for police', fire: 'a fire' };
+    const CALL: Record<string, Unit['kind'][]> = { collision: ['police', 'ems'], assault: ['police', 'police', 'ems'], robbery: ['police', 'police'], fire: ['fire', 'fire', 'police', 'ems'] };
+    const inc: Inc = { id, kind, label: LABEL[kind] ?? 'a call for police', x: nd.x, z: nd.z, node: best, t0: now, until: now + (kind === 'fire' ? 420 : 300) };
+    if (kind === 'fire') { const E = this.edges[nd.out[0]], o = E.a === best ? this.nodes[E.b] : this.nodes[E.a], L = Math.hypot(o.x - nd.x, o.z - nd.z) || 1, sd = Math.random() < 0.5 ? 1 : -1, t = Math.min(25, L / 2);
+      inc.x = nd.x + ((o.x - nd.x) / L) * t - ((o.z - nd.z) / L) * 16 * sd; inc.z = nd.z + ((o.z - nd.z) / L) * t + ((o.x - nd.x) / L) * 16 * sd; }   // a building on the block, not the road
+    if (kind === 'collision') inc.crash = [[nd.x + 4, nd.z + 2, Math.random() * 6], [nd.x - 1, nd.z - 3, Math.random() * 6]];
+    this.incs.push(inc);
+    const call = CALL[kind] ?? ['police'], sent: string[] = [];
+    for (const k of call) if (this.dispatch(k, inc)) sent.push(k === 'ems' ? 'EMS' : k === 'fire' ? 'fire' : 'police');
+    this.note.textContent = `Simulated: ${inc.label} nearby${sent.length ? ' — ' + [...new Set(sent)].join(', ') + ' responding' : ''}. Drawn from the area's rates, not a real event${demo ? ' (triggered here)' : ''}.`;
+    this.note.style.display = 'block'; clearTimeout((this as any)._nt); (this as any)._nt = setTimeout(() => (this.note.style.display = 'none'), 9000);
+  }
+  /** send a unit from the nearest station of its kind (or from the edge of the loaded streets toward it), by the quickest route */
+  private dispatch(kind: Unit['kind'], inc: Inc) {
+    const sts = this.stations.filter((q) => q.kind === kind || (kind === 'ems' && q.kind === 'hospital')); if (!sts.length) return false;
+    const st = sts.reduce((a, b) => ((a.x - inc.x) ** 2 + (a.z - inc.z) ** 2 < (b.x - inc.x) ** 2 + (b.z - inc.z) ** 2 ? a : b));
+    let start = -1, sd = Infinity;
+    for (let i = 0; i < this.nodes.length; i++) { const nd = this.nodes[i]; if (!nd.out.some((e) => this.edges[e].c <= 5)) continue; const d = (nd.x - st.x) ** 2 + (nd.z - st.z) ** 2; if (d < sd) { sd = d; start = i; } }
+    const path = this.route(start, inc.node); if (!path || path.length < 2) return false;
+    const nth = this.units.filter((u) => u.inc === inc.id && u.kind === kind).length;           // a second unit of a kind leaves a few seconds behind
+    this.units.push({ kind, path, pi: 0, s: 0, state: 'go', until: 0, inc: inc.id, x: this.nodes[start].x, z: this.nodes[start].z, yaw: 0, v: 0, wait: performance.now() / 1000 + nth * 4 });
+    return true;
+  }
+  private route(a: number, b: number): number[] | null {                    // Dijkstra on driving time
+    if (a < 0 || b < 0) return null;
+    const dist = new Map<number, number>([[a, 0]]), prev = new Map<number, number>(), open: [number, number][] = [[0, a]], done = new Set<number>();
+    while (open.length) {
+      let bi = 0; for (let i = 1; i < open.length; i++) if (open[i][0] < open[bi][0]) bi = i;
+      const [d, n] = open.splice(bi, 1)[0]; if (done.has(n)) continue; done.add(n); if (n === b) break; if (done.size > 6000) return null;
+      for (const e of this.nodes[n].out) { const E = this.edges[e]; if (E.c > 5) continue; const o = E.a === n ? E.b : E.a, nd = d + E.len / Math.max(5, E.v); if (nd < (dist.get(o) ?? Infinity)) { dist.set(o, nd); prev.set(o, n); open.push([nd, o]); } }
+    }
+    if (!prev.has(b) && a !== b) return null;
+    const path = [b]; while (path[path.length - 1] !== a) path.push(prev.get(path[path.length - 1])!); return path.reverse();
+  }
+  private respond(dt: number, t: number) {
+    const now = performance.now() / 1000;
+    this.incs = this.incs.filter((i) => now < i.until);
+    for (let k = this.units.length - 1; k >= 0; k--) {
+      const u = this.units[k], inc = this.incs.find((i) => i.id === u.inc);
+      if (u.state === 'on') { if (!inc || now > u.until) { u.state = 'back'; u.path.reverse(); u.pi = 0; u.s = 0; } continue; }
+      if (now < u.wait) continue;
+      const a = this.nodes[u.path[u.pi]], b = this.nodes[u.path[u.pi + 1]];
+      if (!b) { if (u.state === 'go') { u.state = 'on'; u.until = now + (u.kind === 'ems' ? 180 : u.kind === 'fire' ? 360 : 240) * (0.7 + Math.random() * 0.6); u.x += (Math.random() - 0.5) * 14; u.z += (Math.random() - 0.5) * 14; } else this.units.splice(k, 1); continue; }
+      const len = Math.hypot(b.x - a.x, b.z - a.z), red = b.sig && u.s > len - 15;
+      u.v += Math.max(-8 * dt, Math.min(3 * dt, (red ? 5 : 19) - u.v)); u.s += u.v * dt;     // lights and sirens: fast, slowing through intersections
+      if (u.s >= len) { u.pi++; u.s -= len; continue; }
+      const f = u.s / len, ux = (b.x - a.x) / len, uz = (b.z - a.z) / len; u.x = a.x + (b.x - a.x) * f - uz * 3.2; u.z = a.z + (b.z - a.z) * f + ux * 3.2; u.yaw = Math.atan2(ux, uz);   // in the right-hand lane
+      for (const c of this.cars) {                                          // cars nearby pull over and wait
+        const E = this.edges[c.e], [cx2, cz2] = this.pos(E, c.s, 0, c.dir); if ((cx2 - u.x) ** 2 + (cz2 - u.z) ** 2 < 45 * 45) { c.v = Math.min(c.v, 1); c.wait = Math.max(c.wait, 1.5); }
+      }
+    }
+    void t;
   }
   /** remove up to two agents a frame, the farthest from the camera, so a falling count never empties a street at once */
   private trim<T>(a: T[], d2: (x: T) => number) {
@@ -395,6 +495,28 @@ export class Streets {
       this.zebraN = k; this.zebraDirty = false; this.zebra.instanceMatrix.needsUpdate = true; this.zebra.instanceColor!.needsUpdate = true;
     }
     this.zebra.count = this.zebraN;
+    if (this.furnDirty && this.en.city.heightData) {                          // fixed furniture, rebuilt as tiles load
+      this.furnDirty = false; const F = this.furn, n = { stop: 0, bench: 0, planter: 0 }, place = (x: number, z: number, yaw: number) => { this.p.set(x, h(x, z), z); this.q.setFromAxisAngle(up, yaw); this.m.compose(this.p, this.q, this.sc); };
+      for (const d of this.dest) {
+        if (d.k !== 'bus_stop' || n.stop >= 1500) continue;
+        let be = -1, bd = 25 * 25; for (const e of this.drive) { const E = this.edges[e]; if (E.c > 5) continue; const dx = E.bx - E.ax, dz = E.bz - E.az, t = Math.max(0, Math.min(1, ((d.x - E.ax) * dx + (d.z - E.az) * dz) / (E.len * E.len || 1))), q = (E.ax + dx * t - d.x) ** 2 + (E.az + dz * t - d.z) ** 2; if (q < bd) { bd = q; be = e; } }
+        if (be < 0) continue;
+        const E = this.edges[be], ux = (E.bx - E.ax) / E.len, uz = (E.bz - E.az) / E.len, t = (d.x - E.ax) * ux + (d.z - E.az) * uz, sd = (d.x - E.ax) * -uz + (d.z - E.az) * ux >= 0 ? 1 : -1;
+        place(E.ax + ux * t - uz * (E.hw + 1.1) * sd, E.az + uz * t + ux * (E.hw + 1.1) * sd, Math.atan2(ux, uz)); put(F.stop, n.stop++, 0x2a5aa0);
+      }
+      const indoors = (x: number, z: number) => h(x, z) - Math.min(h(x + 15, z), h(x - 15, z), h(x, z + 15), h(x, z - 15)) > 2.5;   // a mall walkway under a roof
+      for (const e of this.walk) {
+        const E = this.edges[e]; if (E.c !== 7 || E.len < 10) continue;
+        for (let s = 6, k = 0; s < E.len - 4 && n.bench < 600 && n.planter < 600; s += 14, k++) for (const sd of [1, -1] as const) {
+          const [x, z, yaw] = this.pos(E, s, 3.6 * sd, 1);
+          if (indoors(x, z)) continue;
+          if ((k + (sd > 0 ? 0 : 1)) % 2) { place(x, z, yaw + (sd > 0 ? -Math.PI / 2 : Math.PI / 2)); put(F.bench, n.bench++, 0x7a5236); } else { place(x, z, yaw); put(F.planter, n.planter, 0x8d8880); put(F.green, n.planter++, 0x3f6e2c); }
+        }
+      }
+      F.stop.count = n.stop; F.bench.count = n.bench; F.planter.count = F.green.count = n.planter;
+      for (const im of Object.values(F)) { im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
+    }
+    for (const im of Object.values(this.furn)) im.visible = true;
     let sn = 0; const ln = new THREE.Matrix4();
     for (const sg of this.signals) {                                        // pole and head fixed; the lit lamp follows the phase the cars obey
       if (sn >= 1600) break;
@@ -404,7 +526,28 @@ export class Streets {
       put(this.poles, sn, 0x3a3d42); put(this.heads, sn, 0x1d1f22);
       ln.makeTranslation(0.18, 4.4 + dy, 3.05); this.m.multiply(ln); put(this.lamps, sn, col); sn++;
     }
-    for (const im of [this.poles, this.heads, this.lamps]) { im.count = sn; im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
+    let ln2 = sn, vn = 0, tn2 = 0, smn = 0, cn2 = this.car.body.count; const tt = performance.now() / 1000;
+    for (const inc of this.incs) {
+      for (const [x, z, yaw] of inc.crash ?? []) { if (cn2 >= MAX_CARS) break; this.p.set(x, h(x, z), z); this.q.setFromAxisAngle(up, yaw); this.m.compose(this.p, this.q, this.sc); put(this.car.body, cn2, 0x8a8f96); put(this.car.glass, cn2, 0x1d2430); put(this.car.wheels, cn2, 0x141414); cn2++; }
+      if (inc.kind === 'fire') for (let k = 0; k < 26 && smn < 400; k++) {                // a column of smoke drifting with the wind, and the glow under it
+        const age = ((tt * 0.35 + k / 26) % 1), r = 1 + age * 3.5, wx2 = U.uWind.value.x * age * 25, wz2 = U.uWind.value.y * age * 25;
+        this.p.set(inc.x + wx2 + Math.sin(k * 7.1) * 2, h(inc.x, inc.z) + 4 + age * 45, inc.z + wz2 + Math.cos(k * 3.3) * 2); this.sc.set(r, r, r); this.q.identity(); this.m.compose(this.p, this.q, this.sc); this.sc.set(1, 1, 1);
+        put(this.smoke, smn++, age < 0.15 ? 0x6a5e56 : 0x8e8c89);
+        if (k === 0 && ln2 < 1600) { this.p.set(inc.x, h(inc.x, inc.z) + 2, inc.z); this.sc.set(9, 6, 9); this.m.compose(this.p, this.q, this.sc); this.sc.set(1, 1, 1); put(this.lamps, ln2++, Math.sin(tt * 13) > 0 ? 0xff7a1a : 0xffa53a); }
+      }
+    }
+    this.car.body.count = this.car.glass.count = this.car.wheels.count = cn2;
+    for (const u of this.units) {
+      const y = h(u.x, u.z); this.p.set(u.x, y, u.z); this.q.setFromAxisAngle(up, u.yaw - Math.PI / 2); this.m.compose(this.p, this.q, this.sc);
+      if (u.kind === 'police') { if (cn2 < MAX_CARS) { put(this.car.body, cn2, 0xf4f4f2); put(this.car.glass, cn2, 0x1d2430); put(this.car.wheels, cn2, 0x141414); cn2++; } }
+      else if (u.kind === 'ems') put(this.van, vn++, 0xf6f6f2); else put(this.truck, tn2++, 0xc4201c);
+      const blink = Math.floor(tt * 4) % 2, top = u.kind === 'police' ? 1.55 : u.kind === 'ems' ? 2.75 : 3.3;
+      for (const sideL of [-0.45, 0.45]) if (ln2 < 1600) { const lm = new THREE.Matrix4().makeTranslation(0, top, sideL).multiply(new THREE.Matrix4().makeScale(3, 2.2, 3)); const mm = this.m.clone().multiply(lm); this.lamps.setMatrixAt(ln2, mm); this.lamps.setColorAt(ln2++, this.col.setHex((sideL < 0) === !!blink ? (u.kind === 'police' ? 0x2a6cff : 0xff2a2a) : 0xff2a2a)); }
+    }
+    this.car.body.count = this.car.glass.count = this.car.wheels.count = cn2; this.van.count = vn; this.truck.count = tn2; this.smoke.count = smn;
+    for (const im of [this.van, this.truck, this.smoke, ...Object.values(this.car)]) { im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
+    this.poles.count = this.heads.count = sn; this.lamps.count = ln2;
+    for (const im of [this.poles, this.heads, this.lamps]) { im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
     void t;
   }
 }

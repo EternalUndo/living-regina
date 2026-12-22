@@ -12,7 +12,9 @@ import type { CityEvent, Entity, EventKind } from '../../../../shared/model.ts';
  *    and sized by spending (excluding gifts to other charities) at an assumed $ per regular participant;
  *  - library branches (.geo/regina/halo/libraries.json): their own weekly hours, people from the library's published visits;
  *  - private amenities (.geo/regina/halo/amenities.json, OpenStreetMap): bars, restaurants, cafés, shops while open, weight 1;
- *  - public events (.geo/regina/events/events.jsonl), weight 1, sized by an assumed turnout for their kind.
+ *  - public events (.geo/regina/events/events.jsonl), weight 1, sized by an assumed turnout for their kind;
+ *  - sports facilities (.geo/regina/events/sports_facilities.json): fields, courts, rinks, hills, arenas, in season only, weight 1,
+ *    sized by an assumed number of users by kind (rules.json "sports").
  * When an organization is gathered is estimated from typical hours for its tradition (services) or office hours; events
  * use their published times. The sum, never capped, is sent as env 'halo' for the ground glow; places are entities
  * ('congregation' / 'community') and events that are on, or start within 3 hours, are City activity.
@@ -24,6 +26,7 @@ const EVENTS = join(ROOT, '.geo/regina/events/events.jsonl');
 const RULES = join(ROOT, 'cities/regina/halo/rules.json');
 const LIBS = join(ROOT, '.geo/regina/halo/libraries.json');
 const AMEN = join(ROOT, '.geo/regina/halo/amenities.json');
+const SPORTS = join(ROOT, '.geo/regina/events/sports_facilities.json'), REC = join(ROOT, '.geo/regina/halo/recreation.json');
 const SCHED = join(ROOT, '.geo/regina/halo/schedules/weekly.csv'), SEVENTS = join(ROOT, '.geo/regina/halo/schedules/events.jsonl');
 const ID = 'halo';
 
@@ -62,9 +65,10 @@ const title = (s: string) => s.toLowerCase().replace(/\b(inc|corp|ltd)\.?\s*$/i,
 type Lib = { slug: string; name: string; url: string; address: string; hours: [number, number, number][]; weekly_hours: number; lat: number | null; lon: number | null; visits_year: number; people_open: number; visits_basis: string };
 type Amen = { id: string; name: string; category: string; lon: number; lat: number; hours: [number, number, number][]; hours_basis: string; people_present_when_open: number; in_mall?: boolean };
 type Slot = [number, number, number, string];
-let cache: { at: number; orgs: Org[]; events: Ev[]; rules: Rules; libs: Lib[]; amen: Amen[]; slots: Map<string, Slot[]>; sevents: (Ev & { bn?: string })[] } | undefined;
+type Sport = { id: string; name: string; kind: string; lon: number; lat: number; season: string; open?: boolean };
+let cache: { at: number; orgs: Org[]; events: Ev[]; rules: Rules; libs: Lib[]; amen: Amen[]; slots: Map<string, Slot[]>; sevents: (Ev & { bn?: string })[]; sports: Sport[] } | undefined;
 function load() {
-  const m = Math.max(...[ORGS, EVENTS, RULES, LIBS, AMEN, SCHED, SEVENTS].map((p) => (existsSync(p) ? statSync(p).mtimeMs : 0)));
+  const m = Math.max(...[ORGS, EVENTS, RULES, LIBS, AMEN, SCHED, SEVENTS, SPORTS, REC].map((p) => (existsSync(p) ? statSync(p).mtimeMs : 0)));
   if (cache && cache.at >= m) return cache;
   const rules: Rules = existsSync(RULES) ? JSON.parse(readFileSync(RULES, 'utf8')) : {};
   const orgs: Org[] = [];
@@ -84,7 +88,11 @@ function load() {
     const e = r.end ? hm(r.end) : hm(r.start) + 1.5; (slots.get(r.bn) ?? slots.set(r.bn, []).get(r.bn)!).push([+r.day, hm(r.start), e > hm(r.start) ? e : e + 24, r.kind || 'worship']);
   }
   const sevents = existsSync(SEVENTS) ? readFileSync(SEVENTS, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
-  cache = { at: m, orgs, events, rules, libs, amen, slots, sevents };
+  const sports: Sport[] = existsSync(SPORTS) ? JSON.parse(readFileSync(SPORTS, 'utf8')).facilities : [];
+  // an outdoor rink is open only when the City's rink status says so (recreation.py); match each rink by position
+  const rinks: { lon: number; lat: number; status?: string }[] = existsSync(REC) ? JSON.parse(readFileSync(REC, 'utf8')).rinks ?? [] : [];
+  for (const f of sports) if (/rink|oval/.test(f.kind)) { const near = rinks.filter((k) => Math.hypot((k.lon - f.lon) * 64e3, (k.lat - f.lat) * 111e3) < 120); f.open = near.some((k) => /^open/i.test(String(k.status ?? ''))); }
+  cache = { at: m, orgs, events, rules, libs, amen, slots, sevents, sports };
   return cache;
 }
 
@@ -93,7 +101,7 @@ export default defineAdapter({
   intervalMs: 5 * 60e3,
   staleAfterMs: 3 * 86400e3,
   async poll(ctx) {
-    const { orgs, events, rules, libs, amen, slots, sevents } = load(); if (!orgs.length && !events.length) throw new Error('no halo inputs yet');
+    const { orgs, events, rules, libs, amen, slots, sevents, sports } = load(); if (!orgs.length && !events.length) throw new Error('no halo inputs yet');
     const a = rules.assumptions ?? {}, perHead = a.dollarsPerParticipant ?? 1200, standing = a.standing ?? 0.05, gathered = a.gathered ?? 0.6;
     const turnout = a.turnout ?? { library: 15, skating: 30, sport: 250, music: 200, arts: 60, family: 40, education: 40, festival: 400, market: 300, community: 40, worship: 80, other: 30 };
     const now = Date.now(), { dow, h } = local(now);
@@ -134,6 +142,20 @@ export default defineAdapter({
       if (a.in_mall || a.lat == null) continue;
       const hrs = a.hours ?? [], open = hrs.some(([d, f, t]) => (d === dow && h >= f && h < t) || (d === (dow + 6) % 7 && t > 24 && h < t - 24));
       if (open && a.people_present_when_open > 0) pts.push([+a.lat.toFixed(5), +a.lon.toFixed(5), a.people_present_when_open]);
+    }
+    // sports facilities, in season: an assumed number of users by kind at busy hours, a quarter of it at other open hours
+    const sp: any = (rules as any).sports ?? {}, ppl: Record<string, number> = sp.people ?? {}, wx: any = ctx.getEnv('weather')?.value ?? {};
+    const month = +new Intl.DateTimeFormat('en-CA', { timeZone: TZ, month: 'numeric' }).format(now), inM = ([a, b]: number[]) => (a <= b ? month >= a && month <= b : month >= a || month <= b);
+    const wkend = dow === 0 || dow === 6, raining = (wx.precipMmH ?? 0) > 0.3 && (wx.tempC ?? 0) > 1;
+    const busy = (o: number, c: number) => (h < o || h >= c ? 0 : wkend ? (h >= 9 && h < 19 ? 1 : 0.25) : h >= 17 && h < 21 ? 1 : 0.25);
+    for (const f of sports) {
+      const n = ppl[f.kind] ?? 0; if (!n || f.lat == null) continue;
+      let k = 0;
+      if (f.season === 'summer') k = inM(f.kind === 'golf_course' ? sp.summer?.golfMonths ?? [4, 10] : sp.summer?.months ?? [5, 9]) && (wx.tempC ?? 15) >= (sp.summer?.minTempC ?? 5) && !raining ? busy(9, 22) : 0;
+      else if (f.season === 'winter' && /rink|oval/.test(f.kind)) k = f.open ? busy(10, 21) : 0;
+      else if (f.season === 'winter') k = inM(sp.winter?.months ?? [12, 3]) && (wx.snowDepthM ?? 0) >= (sp.winter?.minSnowM ?? 0.05) ? busy(10, 21) : 0;
+      else k = busy(6, 22);
+      if (k > 0) pts.push([+f.lat.toFixed(5), +f.lon.toFixed(5), +(n * k).toFixed(1)]);
     }
     const where = new Map(orgs.map((o) => [o.bn, o]));
     for (const e of sevents) {                                              // dated congregational events, at the church
