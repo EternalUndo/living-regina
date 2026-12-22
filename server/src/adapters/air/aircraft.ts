@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import type { CityEvent } from '../../../../shared/model.ts';
 import { defineAdapter, distM, FT, HttpError, MPS_PER_KNOT, ts, type AdapterContext } from '../../core/adapter.ts';
 import { inBounds, type Entity } from '../../../../shared/model.ts';
@@ -18,6 +19,9 @@ const st = { fiAfter: 0, fiFails: 0, lolAfter: 0, lolAt: 0, fiError: undefined a
 const log = new RunwayLog();
 /** hex → last time adsb.fi (which carries owners and privacy flags) showed it may be published */
 const cleared = new Map<string, number>();
+/** an anonymous light aircraft's id: salted and changed every day, so it cannot be followed from one day to the next */
+const daySalt = randomBytes(16);
+const dailyId = (hex: string) => 'ga' + createHash('sha256').update(daySalt).update(new Date().toISOString().slice(0, 10)).update(hex).digest('hex').slice(0, 10);
 const typeTitle = (s: string) => s.replace(/(?<![\w-])([A-Z])([A-Z]{2,})(?![\w-])/g, (_, a, b) => a + b.toLowerCase()).replace(/\b(Airbus A)-(\d)/, '$1$2');
 
 async function snapshot(ctx: AdapterContext): Promise<{ list: Ac[]; now: number; via: 'adsb.fi' | 'adsb.lol' } | undefined> {
@@ -63,7 +67,10 @@ export default defineAdapter({
       if (a.lat == null || a.lon == null) continue;
       const ground = a.alt_baro === 'ground', age = a.seen_pos ?? 0;
       if (age > (ground ? 120 : 60)) continue;
-      if (via === 'adsb.lol' ? withhold(a) || !(cleared.has(a.hex) || CARRIERS.has(a.flight?.slice(0, 3) ?? '') && AIRLINE.test(a.flight?.trim() ?? '')) : withhold(a)) { withheld++; cleared.delete(a.hex); continue; }
+      // A city may show light aircraft anonymously (city.json air.ga 'anonymous'): only Canadian-registered (ICAO block C00000-C3FFFF,
+      // where no owner opt-out list applies), fixed-wing and not withheld for any other reason. They lose every identifier below.
+      const anonGA = CITY.air?.ga === 'anonymous' && /^c[0-3]/i.test(a.hex) && !isHeli(a) && !AIRLINE.test(a.flight?.trim() ?? '') && !withhold(a);
+      if (!anonGA && (via === 'adsb.lol' ? withhold(a) || !(cleared.has(a.hex) || CARRIERS.has(a.flight?.slice(0, 3) ?? '') && AIRLINE.test(a.flight?.trim() ?? '')) : withhold(a))) { withheld++; cleared.delete(a.hex); continue; }
       if (via === 'adsb.fi') cleared.set(a.hex, t0);
       const t = now - age * 1000, call = a.flight?.trim() || undefined, airline = call && AIRLINE.test(call) ? call : undefined;
       const alt = ground ? (AIRPORT && distM(a.lat, a.lon, AIRPORT.lat, AIRPORT.lon) < 4000 ? AIRPORT.groundM ?? 0 : undefined)
@@ -81,14 +88,14 @@ export default defineAdapter({
       const leg = airline ? route(airline, a.lat, a.lon, rw?.op) : undefined, name = airline && airlineName(airline);
       const typeName = a.desc ? typeTitle(a.desc) : undefined;
       out.push({
-        id: 'aircraft:' + (airline ? a.hex : privateId(a.hex)), kind: heli ? 'helicopter' : 'aircraft', source: 'aircraft', basis: 'observed',
+        id: 'aircraft:' + (airline ? a.hex : anonGA ? dailyId(a.hex) : privateId(a.hex)), kind: heli ? 'helicopter' : 'aircraft', source: 'aircraft', basis: 'observed',
         // a registration used as a callsign identifies its owner, so private aircraft are described by type only
-        label: airline ? (name ? `${name} ${AIRLINE.exec(airline)![2]}` : airline) : typeName ?? a.t ?? (heli ? 'Helicopter' : 'Private aircraft'),
+        label: airline ? (name ? `${name} ${AIRLINE.exec(airline)![2]}` : airline) : anonGA ? (typeName ? `Light aircraft (${typeName})` : 'Light aircraft') : typeName ?? a.t ?? (heli ? 'Helicopter' : 'Private aircraft'),
         lat: a.lat, lon: a.lon, alt: alt == null ? undefined : Math.round(alt), heading: heading ?? undefined, speed: gs == null ? undefined : +gs.toFixed(1), t,
         expires: t0 + (via === 'adsb.fi' ? 60e3 : 200e3),
         props: {
           callsign: airline, type: a.t, typeName, category: a.category, onGround: ground || undefined, vr: vr == null ? undefined : +vr.toFixed(1),
-          squawk: a.squawk, airline: name, from: leg?.from, to: leg?.to, routeBasis: leg ? 'scheduled' : undefined,
+          squawk: anonGA ? undefined : a.squawk, airline: name, from: leg?.from, to: leg?.to, routeBasis: leg ? 'scheduled' : undefined, anonymous: anonGA || undefined,
           runway: rw?.rwy, phase: rw ? (rw.op === 'arr' ? `Landing runway ${rw.rwy}` : `Departing runway ${rw.rwy}`) : undefined, via,
         },
       });

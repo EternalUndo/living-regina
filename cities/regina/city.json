@@ -19,7 +19,8 @@
   "air": {
     "lat": 50.43,
     "lon": -104.66,
-    "nm": 40
+    "nm": 40,
+    "ga": "anonymous"
   },
   "airport": {
     "icao": "CYQR",
