@@ -27,7 +27,7 @@ const AMEN = join(ROOT, '.geo/regina/halo/amenities.json');
 const SCHED = join(ROOT, '.geo/regina/halo/schedules/weekly.csv'), SEVENTS = join(ROOT, '.geo/regina/halo/schedules/events.jsonl');
 const ID = 'halo';
 
-type Rules = { assumptions?: { dollarsPerParticipant?: number; standing?: number; gathered?: number; turnout?: Record<string, number> }; service?: { peoplePerStaff?: number; parttimeFactor?: number; noStaffCap?: number } };
+type Rules = { sentiment?: Record<string, unknown>; assumptions?: { dollarsPerParticipant?: number; standing?: number; gathered?: number; turnout?: Record<string, number> }; service?: { peoplePerStaff?: number; parttimeFactor?: number; noStaffCap?: number } };
 type Org = { bn: string; name: string; w: number; basis: string; spend: number; lat: number; lon: number; pin: boolean; trad: string; method: string; category: string; url: string; type: string; hours: string; ft: number; pt: number };
 type Ev = { id: string; source: string; title: string; category: string; start: string; end?: string; venue_name?: string; lat?: number; lon?: number; url?: string; cost?: string | null };
 
@@ -153,6 +153,6 @@ export default defineAdapter({
           severity: 1, basis: 'scheduled', url: e.url, expires: e0, props: { from: e.source, cost: e.cost ?? undefined } });
     }
     ctx.setEntities(ents); ctx.setEvents(evs);
-    ctx.env('halo', { points: pts, unit: 'weighted people', note: 'estimated: spending-based size, typical hours, assumed turnout' }, now, 'estimated');
+    ctx.env('halo', { points: pts, unit: 'weighted people', note: 'estimated: spending-based size, typical hours, assumed turnout', sentiment: (rules as any).sentiment }, now, 'estimated');
   },
 });

@@ -9,7 +9,7 @@ export const U = {
   uYear: f(9999), uNight: f(0), uLamps: f(0), uTime: f(0), uHour: f(12), uWet: f(0), uSnow: f(0), uLeaf: f(1), uAutumn: f(0), uSpring: f(0), uGrass: f(1),
   uShadowMap: { value: null as THREE.Texture | null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowOn: f(1), uShadowTexel: f(1 / 4096), uShadowWorld: f(1),
   uNoise: { value: null as THREE.Texture | null }, uHeight: { value: null as THREE.Texture | null }, uHeightBox: { value: new THREE.Vector4(0, 0, 1, 1) },
-  uCloudOff: { value: new THREE.Vector2() }, uCloud: f(0.2), uWind: { value: new THREE.Vector2(1, 0) }, uTide: f(0), uWave: f(0.4), uIce: f(0), uHaloOn: f(0), uHaloTex: { value: null as THREE.Texture | null }, uHaloBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uPopOn: f(0), uPopTex: { value: null as THREE.Texture | null }, uVacOn: f(0), uVacTex: { value: null as THREE.Texture | null },
+  uCloudOff: { value: new THREE.Vector2() }, uCloud: f(0.2), uWind: { value: new THREE.Vector2(1, 0) }, uTide: f(0), uWave: f(0.4), uIce: f(0), uHaloOn: f(0), uHaloTex: { value: null as THREE.Texture | null }, uHaloBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uPopOn: f(0), uPopTex: { value: null as THREE.Texture | null }, uVacOn: f(0), uVacTex: { value: null as THREE.Texture | null }, uSentOn: f(0), uSentTex: { value: null as THREE.Texture | null },
   uRefl: f(0), uReflOn: f(0), uReflTex: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) }, uTraffic: f(0.5), uTrafficOn: f(1), uXray: f(0), uPx: f(0.001), uMoonDir: v3(-0.4, 0.5, 0.2), uMoon: f(0), uFlash: f(0), uPlain: f(0),
 };
 
