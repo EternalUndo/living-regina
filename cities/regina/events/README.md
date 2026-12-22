@@ -213,3 +213,5 @@ incl. arenas and curling, year-round = indoor), not an operating schedule.
 - Sask Science Centre (Squarespace; robots.txt names AI training crawlers such as ClaudeBot): keep. This collector is the
   owner's own low-volume script with its own honest User-Agent, which that robots.txt allows.
 - Royal Saskatchewan Museum calendar JSON: keep (worth asking the museum before long-term reliance).
+- cfl.ca schedule page (Roughriders): keep (decided 2026-12-22). Non-commercial, one request a night, schedule facts
+  only, linked back to cfl.ca. Revisit if this map is ever used commercially.
