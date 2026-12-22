@@ -68,6 +68,7 @@ export class Streets {
   private rinks: { x: number; z: number; open: boolean }[] = []; private pools: { x: number; z: number; open: boolean }[] = [];
   private cars: Car[] = []; private peds: Ped[] = []; private car: Record<'body' | 'glass' | 'wheels', THREE.InstancedMesh>; private fig: Record<'legL' | 'legR' | 'top' | 'head' | 'hair', THREE.InstancedMesh>;
   private boats: Boat[] = []; private lakes: [number, number][][] = []; private tool: Record<'shovel' | 'rake', THREE.InstancedMesh>; private boatMesh: THREE.InstancedMesh; private crew: Record<'top' | 'head', THREE.InstancedMesh>;
+  private poles!: THREE.InstancedMesh; private heads!: THREE.InstancedMesh; private lamps!: THREE.InstancedMesh; private signals: { x: number; z: number; yaw: number; node: number; edge: number }[] = [];
   private zebra: THREE.InstancedMesh; private zebraN = 0; private zebraDirty = false; private xings: { x: number; z: number; ux: number; uz: number; w: number }[] = [];
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private sc = new THREE.Vector3(1, 1, 1); private col = new THREE.Color();
   on = true;
@@ -84,6 +85,11 @@ export class Streets {
     this.crew = { top: inst(fp.top, 200), head: inst(fp.head, 200) };
     fetch('/city/water.json').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) this.lakes = d.lakes.map((l: { ring: [number, number][] }) => l.ring.map(([x, n]) => [x, -n] as [number, number])); }).catch(() => {});
     const zg = new THREE.BoxGeometry(0.55, 0.04, 3.4); this.zebra = inst(zg.toNonIndexed(), 8000);
+    const pole = new THREE.CylinderGeometry(0.09, 0.11, 5.2, 6); pole.translate(0, 2.6, 0); const arm = new THREE.BoxGeometry(0.1, 0.1, 3.2); arm.translate(0, 5.0, 1.6);
+    this.poles = inst(mergeGeometries([pole.toNonIndexed(), arm.toNonIndexed()])!, 1600);
+    const shead = new THREE.BoxGeometry(0.36, 1.05, 0.3); shead.translate(0, 4.4, 3.05); this.heads = inst(shead.toNonIndexed(), 1600);
+    const lamp = new THREE.SphereGeometry(0.13, 8, 6); lamp.translate(0, 0, 0); this.lamps = inst(lamp.toNonIndexed(), 1600);
+    (this.lamps.material as THREE.ShaderMaterial).fragmentShader = COMMON_FRAG + 'varying vec3 vC; varying vec3 vN; varying vec3 vW; void main(){ gl_FragColor=vec4(fog(vC*(1.4+1.6*uLamps),vW,cameraPosition),1.); }';
     const zm = this.zebra.material as THREE.Material; zm.polygonOffset = true; zm.polygonOffsetFactor = -4; zm.polygonOffsetUnits = -16;   // above the road overlay, which is itself pulled forward
     fetch('/city/s/index.json').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) this.index = new Set(d.tiles.map((t: number[]) => `${t[0]}_${t[1]}`)); }).catch(() => {});
     fetch('/city/rec.json').then((r) => (r.ok ? r.json() : null)).then((d) => d && this.recreation(d)).catch(() => {});
@@ -167,7 +173,7 @@ export class Streets {
     const pose = this.en.rig.pose, near = this.on && pose.dist < NEAR;
     this.en.post.mini = 1 - Math.min(1, Math.max(0, (pose.dist - 500) / 1300));   // the model-photo look, from about 1.8 km in
     U.uTrafficOn.value = near ? 0 : 1;                                       // 3D cars replace the painted traffic up close
-    if (!near) { for (const im of [...Object.values(this.car), ...Object.values(this.fig), ...Object.values(this.tool), ...Object.values(this.crew), this.boatMesh, this.zebra]) im.count = 0; this.cars.length = 0; this.peds.length = 0; this.boats.length = 0; return; }
+    if (!near) { for (const im of [...Object.values(this.car), ...Object.values(this.fig), ...Object.values(this.tool), ...Object.values(this.crew), this.boatMesh, this.zebra, this.poles, this.heads, this.lamps]) im.count = 0; this.cars.length = 0; this.peds.length = 0; this.boats.length = 0; return; }
     dt = Math.min(dt, 0.1); this.load(pose.x, pose.z);
     const t = performance.now() / 1000, d = new Date(wall), hr = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Regina', hour: 'numeric', hourCycle: 'h23' }).format(d)) + d.getMinutes() / 60, hi = Math.floor(hr) % 24;
     const cx = pose.x, cz = pose.z, R2 = RADIUS * RADIUS, inR = (x: number, z: number) => (x - cx) ** 2 + (z - cz) ** 2 < R2;
@@ -193,7 +199,7 @@ export class Streets {
       let target = c.vmax;
       const list = ahead.get(`${c.e}:${c.dir}:${c.lane}`) ?? [];
       for (const o of list) { const gap = o - c.s * c.dir; if (gap > 0.1 && gap < 9 + c.v * 1.2) target = Math.min(target, Math.max(0, (gap - 7) / 1.5)); }
-      if (left < 14 && nd.sig && !this.green(nd, E, t)) target = Math.min(target, Math.max(0, (left - 3) / 1.5));
+      if (left < 24 && nd.sig && !this.green(nd, E, t)) target = Math.min(target, Math.max(0, (left - 11.5) / 1.5));   // stop line before the crosswalk (8 m back)
       c.v += Math.max(-6 * dt, Math.min(2.5 * dt, target - c.v)); c.s += c.v * dt * c.dir;
       if ((c.dir === 1 && c.s >= E.len) || (c.dir === -1 && c.s <= 0)) {
         if (nd.stop) c.wait = 1.2;
@@ -338,7 +344,15 @@ export class Streets {
     for (const im of [this.boatMesh, ...Object.values(this.crew)]) { im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
     for (const im of Object.values(this.fig)) { im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
     if (this.zebraDirty && this.en.city.heightData) {                         // crosswalks: bars along the street, spaced across it
-      this.xings.length = 0;                                                 // rebuilt from every loaded crossing, so approaches in later tiles count
+      this.xings.length = 0; this.signals.length = 0;                       // rebuilt from every loaded crossing, so approaches in later tiles count
+      for (let i = 0; i < this.nodes.length; i++) {                          // a signal on the right of each street approach, facing the traffic
+        const nd = this.nodes[i]; if (!nd.sig) continue;
+        for (const ei of nd.out) {
+          const E = this.edges[ei]; if (E.c > 5 || E.len < 12) continue;
+          const away = E.a === i ? 1 : -1, ux = ((E.bx - E.ax) / E.len) * away, uz = ((E.bz - E.az) / E.len) * away, side = E.hw + 1.4;
+          this.signals.push({ x: nd.x + ux * 11 + uz * side, z: nd.z + uz * 11 - ux * side, yaw: Math.atan2(-ux, -uz) - Math.PI / 2, node: i, edge: ei });
+        }
+      }
       for (let i = 0; i < this.nodes.length; i++) {
         const nd = this.nodes[i]; if (!nd.xing) continue;
         for (const ei of nd.out) {
@@ -359,6 +373,16 @@ export class Streets {
       this.zebraN = k; this.zebraDirty = false; this.zebra.instanceMatrix.needsUpdate = true; this.zebra.instanceColor!.needsUpdate = true;
     }
     this.zebra.count = this.zebraN;
+    let sn = 0; const ln = new THREE.Matrix4();
+    for (const sg of this.signals) {                                        // pole and head fixed; the lit lamp follows the phase the cars obey
+      if (sn >= 1600) break;
+      const nd = this.nodes[sg.node], E = this.edges[sg.edge], go = this.green(nd, E, t), left = 30 - ((t + (nd.x * 0.37 + nd.z * 0.23)) % 30);
+      const col = go ? (left < 3 ? 0xffb21e : 0x2ee66b) : 0xff3a2e, dy = col === 0x2ee66b ? -0.32 : col === 0xffb21e ? 0 : 0.32;
+      this.p.set(sg.x, h(sg.x, sg.z), sg.z); this.q.setFromAxisAngle(up, sg.yaw); this.m.compose(this.p, this.q, this.sc);
+      put(this.poles, sn, 0x3a3d42); put(this.heads, sn, 0x1d1f22);
+      ln.makeTranslation(0.18, 4.4 + dy, 3.05); this.m.multiply(ln); put(this.lamps, sn, col); sn++;
+    }
+    for (const im of [this.poles, this.heads, this.lamps]) { im.count = sn; im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
     void t;
   }
 }
