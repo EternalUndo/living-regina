@@ -17,9 +17,11 @@ import { haloAt, popAt, vacuumAt } from './halo.ts';
 type Way = { id: number; c: number; one: number; lanes: number; spd: number; adt?: number; pts: [number, number, number][] };
 type Tile = { ways: Way[]; nodes: { x: number; n: number; k: string }[]; dest: { x: number; n: number; k: string }[] };
 type Edge = { a: number; b: number; len: number; c: number; one: number; lanes: number; v: number; adt: number; ax: number; az: number; bx: number; bz: number; hw: number };
-type Node = { x: number; z: number; out: number[]; sig: boolean; stop: boolean };
+type Node = { x: number; z: number; out: number[]; sig: boolean; stop: boolean; xing: boolean };
 type Car = { e: number; s: number; dir: 1 | -1; lane: number; v: number; vmax: number; wait: number; col: number };
-type Ped = { e: number; s: number; dir: 1 | -1; side: 1 | -1; v: number; wait: number; tx: number; tz: number; dwell: number; x: number; z: number; mode: 0 | 1 | 2 | 3; ax: number; az: number; ph: number; col: number; pants: number; skin: number; hair: number };
+type Ped = { e: number; s: number; dir: 1 | -1; side: 1 | -1; v: number; wait: number; tx: number; tz: number; dwell: number; x: number; z: number; mode: 0 | 1 | 2 | 3 | 4 | 5; ax: number; az: number; ph: number; col: number; pants: number; skin: number; hair: number; run?: boolean; yaw?: number };
+type Boat = { x: number; z: number; tx: number; tz: number; v: number; crew: number; ph: number; cols: number[] };
+export type Wx = { tempC?: number; wx?: string; snowMmH?: number; snowDepthM?: number; ice?: number };
 
 const NEAR = 1700, RADIUS = 900, MAX_CARS = 420, MAX_PEDS = 700;
 const DEF_ADT = [30000, 20000, 15000, 9000, 4000, 450, 120];                // vehicles/day where the City has no count, by road class
@@ -65,6 +67,7 @@ export class Streets {
   private dest: { x: number; z: number; k: string }[] = []; private play: { x: number; z: number; r: number; kids: number; poly: [number, number][] | null; open: [number, number] }[] = [];
   private rinks: { x: number; z: number; open: boolean }[] = []; private pools: { x: number; z: number; open: boolean }[] = [];
   private cars: Car[] = []; private peds: Ped[] = []; private car: Record<'body' | 'glass' | 'wheels', THREE.InstancedMesh>; private fig: Record<'legL' | 'legR' | 'top' | 'head' | 'hair', THREE.InstancedMesh>;
+  private boats: Boat[] = []; private lakes: [number, number][][] = []; private tool: Record<'shovel' | 'rake', THREE.InstancedMesh>; private boatMesh: THREE.InstancedMesh; private crew: Record<'top' | 'head', THREE.InstancedMesh>;
   private zebra: THREE.InstancedMesh; private zebraN = 0; private zebraDirty = false; private xings: { x: number; z: number; ux: number; uz: number; w: number }[] = [];
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private sc = new THREE.Vector3(1, 1, 1); private col = new THREE.Color();
   on = true;
@@ -74,7 +77,14 @@ export class Streets {
     const cp = carParts(), fp = figureParts();
     this.car = { body: inst(cp.body, MAX_CARS, 1), glass: inst(cp.glass, MAX_CARS, 1), wheels: inst(cp.wheels, MAX_CARS) };
     this.fig = { legL: inst(fp.leg, MAX_PEDS), legR: inst(fp.leg, MAX_PEDS), top: inst(fp.top, MAX_PEDS), head: inst(fp.head, MAX_PEDS), hair: inst(fp.hair, MAX_PEDS) };
+    const handle = () => { const c = new THREE.CylinderGeometry(0.02, 0.02, 1.2, 4); c.translate(0, -0.6, 0); return c.toNonIndexed(); };
+    const blade = new THREE.BoxGeometry(0.36, 0.03, 0.32); blade.translate(0, -1.2, 0.1); const head = new THREE.BoxGeometry(0.55, 0.05, 0.06); head.translate(0, -1.2, 0.03);
+    this.tool = { shovel: inst(mergeGeometries([handle(), blade.toNonIndexed()])!, 300), rake: inst(mergeGeometries([handle(), head.toNonIndexed()])!, 300) };
+    const shell = new THREE.CylinderGeometry(0.22, 0.22, 1, 8); shell.rotateX(Math.PI / 2); shell.scale(1, 0.5, 1); this.boatMesh = inst(shell.toNonIndexed(), 40, 1);
+    this.crew = { top: inst(fp.top, 200), head: inst(fp.head, 200) };
+    fetch('/city/water.json').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) this.lakes = d.lakes.map((l: { ring: [number, number][] }) => l.ring.map(([x, n]) => [x, -n] as [number, number])); }).catch(() => {});
     const zg = new THREE.BoxGeometry(0.55, 0.04, 3.4); this.zebra = inst(zg.toNonIndexed(), 8000);
+    const zm = this.zebra.material as THREE.Material; zm.polygonOffset = true; zm.polygonOffsetFactor = -4; zm.polygonOffsetUnits = -16;   // above the road overlay, which is itself pulled forward
     fetch('/city/s/index.json').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) this.index = new Set(d.tiles.map((t: number[]) => `${t[0]}_${t[1]}`)); }).catch(() => {});
     fetch('/city/rec.json').then((r) => (r.ok ? r.json() : null)).then((d) => d && this.recreation(d)).catch(() => {});
   }
@@ -105,7 +115,7 @@ export class Streets {
   }
   private node(x: number, z: number) {
     const k = `${Math.round(x * 2)},${Math.round(z * 2)}`; let i = this.key.get(k);
-    if (i === undefined) { i = this.nodes.length; this.nodes.push({ x, z, out: [], sig: false, stop: false }); this.key.set(k, i); }
+    if (i === undefined) { i = this.nodes.length; this.nodes.push({ x, z, out: [], sig: false, stop: false, xing: false }); this.key.set(k, i); }
     return i;
   }
   private add(t: Tile) {
@@ -124,16 +134,7 @@ export class Streets {
     for (const c of t.nodes) {
       const i = this.key.get(`${Math.round(c.x * 2)},${Math.round(-c.n * 2)}`); if (i === undefined) continue;
       if (c.k === 'traffic_signals') this.nodes[i].sig = true; else if (c.k === 'stop') this.nodes[i].stop = true;
-      if (c.k === 'traffic_signals' || c.k === 'crossing') {                   // zebra crossings on each street approach
-        const nd = this.nodes[i];
-        for (const ei of nd.out) {
-          const E = this.edges[ei]; if (E.c > 5 || E.len < 10) continue;
-          const away = E.a === i ? 1 : -1, ux = ((E.bx - E.ax) / E.len) * away, uz = ((E.bz - E.az) / E.len) * away;
-          const back = c.k === 'crossing' ? 0 : 8;                                // at signals, just short of the junction
-          this.xings.push({ x: nd.x + ux * back, z: nd.z + uz * back, ux, uz, w: (E.one ? E.lanes * 3.4 : E.hw * 2) + 1 });
-        }
-        this.zebraDirty = true;
-      }
+      if (c.k === 'traffic_signals' || c.k === 'crossing') { this.nodes[i].xing = true; this.zebraDirty = true; }
     }
     for (const d of t.dest) this.dest.push({ x: d.x, z: -d.n, k: d.k });
   }
@@ -161,11 +162,12 @@ export class Streets {
     return opts[opts.length - 1];
   }
 
-  update(dt: number, wall: number, tempC = -5) {
+  update(dt: number, wall: number, wx: Wx = {}) {
+    const tempC = wx.tempC ?? -5;
     const pose = this.en.rig.pose, near = this.on && pose.dist < NEAR;
     this.en.post.mini = 1 - Math.min(1, Math.max(0, (pose.dist - 500) / 1300));   // the model-photo look, from about 1.8 km in
     U.uTrafficOn.value = near ? 0 : 1;                                       // 3D cars replace the painted traffic up close
-    if (!near) { for (const im of [...Object.values(this.car), ...Object.values(this.fig), this.zebra]) im.count = 0; this.cars.length = 0; this.peds.length = 0; return; }
+    if (!near) { for (const im of [...Object.values(this.car), ...Object.values(this.fig), ...Object.values(this.tool), ...Object.values(this.crew), this.boatMesh, this.zebra]) im.count = 0; this.cars.length = 0; this.peds.length = 0; this.boats.length = 0; return; }
     dt = Math.min(dt, 0.1); this.load(pose.x, pose.z);
     const t = performance.now() / 1000, d = new Date(wall), hr = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Regina', hour: 'numeric', hourCycle: 'h23' }).format(d)) + d.getMinutes() / 60, hi = Math.floor(hr) % 24;
     const cx = pose.x, cz = pose.z, R2 = RADIUS * RADIUS, inR = (x: number, z: number) => (x - cx) ** 2 + (z - cz) ** 2 < R2;
@@ -209,6 +211,39 @@ export class Streets {
     for (const g of openPlay) kidsWant += g.kids * cold * cold * (dark < 1 ? 0.15 : 1) * 0.5;
     const skaters = this.rinks.filter((r) => r.open && inR(r.x, r.z)), swimmers = this.pools.filter((p) => p.open && inR(p.x, p.z));
     const wantPeds = Math.min(MAX_PEDS, Math.round(pw * WALK[hi] * cold * dark + kidsWant + skaters.length * 12 * (hr > 9 && hr < 21 ? 1 : 0.1) + swimmers.length * 25 * (hr > 9 && hr < 20 ? 1 : 0)));
+    // the season's chores and pastimes, from the weather and the calendar
+    const month = d.getMonth(), date = d.getDate(), wkend = d.getDay() === 0 || d.getDay() === 6, day = hr >= 8 && hr < 19;
+    const snowy = wx.wx === 'snow' || (wx.snowMmH ?? 0) > 0 || (wx.snowDepthM ?? 0) > 0.01;
+    const leaves = (month === 8 && date >= 15) || month === 9 || (month === 10 && date <= 7);
+    const resi = nearWalk.filter((e) => this.edges[e].c === 5), resKm = resi.reduce((a, e) => a + this.edges[e].len, 0) / 1000;
+    const wantShovel = snowy && day ? Math.round(resKm * 1.4) : 0, wantRake = leaves && hr >= 10 && hr < 17 && !snowy ? Math.round(resKm * (wkend ? 1.2 : 0.4)) : 0;
+    const summer = month >= 4 && month <= 8, runHours = (hr >= 6 && hr < 9) || (hr >= 17 && hr < 21);
+    const pathKm = nearWalk.reduce((a, e) => a + this.edges[e].len, 0) / 1000;
+    const wantRun = Math.round(pathKm * (runHours ? 0.5 : 0.12) * (summer ? 1 : tempC > -15 ? 0.25 : 0));
+    let chores = 0, runners = 0; for (const p of this.peds) { if (p.mode === 4 || p.mode === 5) chores++; if (p.run) runners++; }
+    for (let k = 0; k < 4 && resi.length && chores < wantShovel + wantRake; k++, chores++) {
+      const e = resi[Math.floor(Math.random() * resi.length)], E = this.edges[e], side: 1 | -1 = Math.random() < 0.5 ? 1 : -1, [x, z, yaw] = this.pos(E, Math.random() * E.len, (E.hw + 5.5) * side, 1);
+      const mode: 4 | 5 = wantShovel > 0 ? 4 : 5;
+      this.peds.push({ ...this.spot(x, z, 0, 1), mode, x, z, ax: x, az: z, yaw: yaw + (side > 0 ? Math.PI / 2 : -Math.PI / 2) + (Math.random() - 0.5) * 0.8, dwell: 0 });
+    }
+    if (chores > wantShovel + wantRake + 6) { const i = this.peds.findIndex((p) => p.mode === 4 || p.mode === 5); if (i >= 0) this.peds.splice(i, 1); }
+    for (let k = 0; k < 3 && runners < wantRun && nearWalk.length; k++, runners++) {
+      const e = nearWalk[Math.floor(Math.random() * nearWalk.length)], E = this.edges[e];
+      this.peds.push({ e, s: Math.random() * E.len, dir: Math.random() < 0.5 ? 1 : -1, side: Math.random() < 0.5 ? 1 : -1, v: 2.6 + Math.random() * 0.9, wait: 0, tx: NaN, tz: NaN, dwell: 0, x: 0, z: 0, mode: 0, ax: 0, az: 0, ph: Math.random() * 6, col: pick(SHIRT), pants: pick(PANTS), skin: pick(SKIN), hair: pick(HAIR), run: true });
+    }
+    // rowing on Wascana Lake: summer mornings and evenings, never on ice
+    const rowing = summer && (wx.ice ?? 0) < 0.1 && ((hr >= 6 && hr < 9) || (hr >= 17 && hr < 20.5)) && tempC > 5;
+    const lake = this.lakes.find((r) => r.some(([x, z]) => inR(x, z)));
+    if (rowing && lake && this.boats.length < 5) {
+      const [x, z] = this.inside(lake), [tx, tz] = this.inside(lake), crew = Math.random() < 0.5 ? 1 : 4;
+      this.boats.push({ x, z, tx, tz, v: crew === 1 ? 2.6 : 3.6, crew, ph: Math.random() * 6, cols: Array.from({ length: crew }, () => pick(SHIRT)) });
+    }
+    if (!rowing || !lake) this.boats.length = 0;
+    for (const b of this.boats) {
+      const dx = b.tx - b.x, dz = b.tz - b.z, dd = Math.hypot(dx, dz); b.ph += dt * 3.2;
+      if (dd < 8 && lake) { [b.tx, b.tz] = this.inside(lake); continue; }
+      const surge = 0.75 + 0.35 * Math.max(0, Math.sin(b.ph)); b.x += (dx / dd) * b.v * surge * dt; b.z += (dz / dd) * b.v * surge * dt;
+    }
     let tries = 0;
     while (this.peds.length < wantPeds && nearWalk.length && tries++ < 200) {
       const roll = Math.random() * (pw * WALK[hi] + kidsWant + skaters.length * 12 + swimmers.length * 25 + 1e-6);
@@ -223,6 +258,7 @@ export class Streets {
     for (let i = this.peds.length - 1; i >= 0; i--) {
       const p = this.peds[i]; p.ph += dt * (p.mode === 2 ? 1.6 : 6);
       if (p.mode) {                                                          // play, skate, swim around a spot
+        if (p.mode === 4 || p.mode === 5) { p.dwell += dt; if (p.dwell > 400 + Math.random() * 600) this.peds.splice(i, 1); continue; }   // shovel or rake a while, then go in
         if (p.mode === 2) { const a = p.ph * 0.25; p.x = p.ax + Math.cos(a) * 11; p.z = p.az + Math.sin(a) * 6; }
         else { p.dwell -= dt; if (p.dwell <= 0) { p.tx = p.ax + (Math.random() - 0.5) * 2 * (p.mode === 3 ? 9 : 12); p.tz = p.az + (Math.random() - 0.5) * 2 * (p.mode === 3 ? 5 : 12); p.dwell = 2 + Math.random() * 5; }
           const dx = p.tx - p.x, dz = p.tz - p.z, dd = Math.hypot(dx, dz); if (dd > 0.2) { const sp = p.mode === 3 ? 0.6 : 1.8; p.x += (dx / dd) * sp * dt; p.z += (dz / dd) * sp * dt; } }
@@ -245,7 +281,16 @@ export class Streets {
     }
     this.draw(t);
   }
-  private spot(x: number, z: number, r: number, mode: 1 | 2 | 3): Ped {
+  private inside(ring: [number, number][]): [number, number] {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    for (let k = 0; k < 60; k++) {
+      const x = x0 + Math.random() * (x1 - x0), z = z0 + Math.random() * (z1 - z0); let c = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, zi] = ring[i], [xj, zj] = ring[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; }
+      if (c) return [x, z];
+    }
+    return [(x0 + x1) / 2, (z0 + z1) / 2];
+  }
+  private spot(x: number, z: number, r: number, mode: 1 | 2 | 3 | 4 | 5): Ped {
     return { e: 0, s: 0, dir: 1, side: 1, v: 0, wait: 0, tx: x, tz: z, dwell: Math.random() * 3, x: x + (Math.random() - 0.5) * r, z: z + (Math.random() - 0.5) * r, mode, ax: x, az: z, ph: Math.random() * 25, col: pick(SHIRT), pants: pick(PANTS), skin: pick(SKIN), hair: pick(HAIR) };
   }
   private draw(t: number) {
@@ -259,25 +304,56 @@ export class Streets {
     }
     for (const im of Object.values(this.car)) { im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
     n = 0;
-    const hip = new THREE.Matrix4(), swing = new THREE.Matrix4(), base = new THREE.Matrix4();
+    const hip = new THREE.Matrix4(), swing = new THREE.Matrix4(), base = new THREE.Matrix4(), tn = [0, 0];
     for (const p of this.peds) {
       let x = p.x, z = p.z, yaw = 0; const kid = p.mode === 1 && Math.sin(p.ph * 0.07) > -0.3;
       if (!p.mode) { const E = this.edges[p.e], off = E.c <= 5 ? (E.hw + 2.6) * p.side * p.dir : 0.6 * p.side; [x, z, yaw] = this.pos(E, Math.min(E.len, Math.max(0, p.s)), off, p.dir); }
       else if (p.mode === 2) yaw = p.ph * 0.25 + Math.PI;                       // skaters face along their loop
-      const walking = !(p.wait > 0 || p.dwell > 0) && (p.mode !== 3), sw = walking ? Math.sin(p.ph) * (p.mode === 2 ? 0.25 : 0.45) : 0, s = kid ? 0.6 : 1;
+      if (p.mode === 4 || p.mode === 5) yaw = p.yaw ?? 0;
+      const chore = p.mode === 4 || p.mode === 5, walking = !chore && !(p.wait > 0 || p.dwell > 0) && p.mode !== 3;
+      const sw = walking ? Math.sin(p.ph * (p.run ? 1.5 : 1)) * (p.run ? 0.8 : p.mode === 2 ? 0.25 : 0.45) : 0, s = kid ? 0.6 : 1;
       this.p.set(x, h(x, z) + (p.mode === 3 ? -1.15 : 0), z); this.q.setFromAxisAngle(up, yaw); this.sc.set(s, s, s); base.compose(this.p, this.q, this.sc); this.sc.set(1, 1, 1);
       hip.makeTranslation(-0.09, 0.8, 0); swing.makeRotationX(sw); this.m.multiplyMatrices(base, hip).multiply(swing); put(this.fig.legL, n, p.pants);
       hip.makeTranslation(0.09, 0.8, 0); swing.makeRotationX(-sw); this.m.multiplyMatrices(base, hip).multiply(swing); put(this.fig.legR, n, p.pants);
-      this.m.copy(base); put(this.fig.top, n, p.col); put(this.fig.head, n, p.skin); put(this.fig.hair, n, p.hair); n++;
+      if (chore) {                                                            // bend into the stroke, tool in hand
+        const st = 0.25 + 0.25 * Math.sin(p.ph * (p.mode === 4 ? 0.7 : 0.5)); swing.makeRotationX(st * 0.6); this.m.multiplyMatrices(base, swing);
+        put(this.fig.top, n, p.col); put(this.fig.head, n, p.skin); put(this.fig.hair, n, p.hair);
+        hip.makeTranslation(0.24, 1.05, 0.22); swing.makeRotationX(-0.75 - st); this.m.multiplyMatrices(base, hip).multiply(swing); put(this.tool[p.mode === 4 ? 'shovel' : 'rake'], tn[p.mode === 4 ? 0 : 1]++, p.mode === 4 ? 0x2f5fa8 : 0x8a5a2b);
+      } else { this.m.copy(base); put(this.fig.top, n, p.col); put(this.fig.head, n, p.skin); put(this.fig.hair, n, p.hair); }
+      n++;
     }
+    this.tool.shovel.count = tn[0]; this.tool.rake.count = tn[1];
+    for (const im of Object.values(this.tool)) { im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
+    let bn = 0, cn = 0;
+    for (const b of this.boats) {                                             // shells and their crews, rowing in time
+      const yaw = Math.atan2(b.tx - b.x, b.tz - b.z), len = b.crew === 1 ? 8 : 12, y = h(b.x, b.z) + 0.15;
+      this.p.set(b.x, y, b.z); this.q.setFromAxisAngle(up, yaw); this.sc.set(1, 1, len); this.m.compose(this.p, this.q, this.sc); this.sc.set(1, 1, 1); put(this.boatMesh, bn++, 0xf2f2ee);
+      for (let r = 0; r < b.crew; r++) {
+        const o = (r - (b.crew - 1) / 2) * 1.5, lean = Math.sin(b.ph) * 0.45, cx = b.x + Math.sin(yaw) * o, cz = b.z + Math.cos(yaw) * o;
+        this.p.set(cx, y - 0.65, cz); this.q.setFromAxisAngle(up, yaw + Math.PI); base.compose(this.p, this.q, this.sc); swing.makeRotationX(lean); this.m.multiplyMatrices(base, swing);
+        put(this.crew.top, cn, b.cols[r]); put(this.crew.head, cn, 0xe0ac84); cn++;
+      }
+    }
+    this.boatMesh.count = bn; this.crew.top.count = this.crew.head.count = cn;
+    for (const im of [this.boatMesh, ...Object.values(this.crew)]) { im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
     for (const im of Object.values(this.fig)) { im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
     if (this.zebraDirty && this.en.city.heightData) {                         // crosswalks: bars along the street, spaced across it
+      this.xings.length = 0;                                                 // rebuilt from every loaded crossing, so approaches in later tiles count
+      for (let i = 0; i < this.nodes.length; i++) {
+        const nd = this.nodes[i]; if (!nd.xing) continue;
+        for (const ei of nd.out) {
+          const E = this.edges[ei]; if (E.c > 5 || E.len < 10) continue;
+          const away = E.a === i ? 1 : -1, ux = ((E.bx - E.ax) / E.len) * away, uz = ((E.bz - E.az) / E.len) * away, back = nd.sig ? 8 : 0;
+          this.xings.push({ x: nd.x + ux * back, z: nd.z + uz * back, ux, uz, w: (E.one ? E.lanes * 3.4 : E.hw * 2) + 1 });
+          if (!nd.sig) break;                                                  // a mid-block crossing is one band, not one per side
+        }
+      }
       let k = 0;
       for (const c of this.xings) {
         const bars = Math.max(3, Math.floor(c.w / 0.9)), yaw = Math.atan2(c.ux, c.uz);
         for (let b = 0; b < bars && k < 8000; b++) {
           const o = (b + 0.5 - bars / 2) * 0.9, x = c.x - c.uz * o, z = c.z + c.ux * o;
-          this.p.set(x, h(x, z) + 0.04, z); this.q.setFromAxisAngle(up, yaw); this.m.compose(this.p, this.q, this.sc); put(this.zebra, k++, 0xffffff);
+          this.p.set(x, h(x, z) + 0.12, z); this.q.setFromAxisAngle(up, yaw); this.m.compose(this.p, this.q, this.sc); put(this.zebra, k++, 0xffffff);
         }
       }
       this.zebraN = k; this.zebraDirty = false; this.zebra.instanceMatrix.needsUpdate = true; this.zebra.instanceColor!.needsUpdate = true;
