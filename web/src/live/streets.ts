@@ -190,7 +190,7 @@ export class Streets {
       this.cars.push({ e, s: Math.random() * E.len, dir, lane: Math.floor(Math.random() * Math.max(1, E.one ? E.lanes : Math.floor(E.lanes / 2))), v: E.v * 0.8, vmax: E.v * (0.9 + Math.random() * 0.2), wait: 0, col: CAR_COLS[Math.floor(Math.random() * CAR_COLS.length)] });
       void e;
     }
-    if (this.cars.length > want + 20) this.cars.length = want;
+    if (this.cars.length > want + 10) this.trim(this.cars, (c) => { const E = this.edges[c.e]; return (E.ax - cx) ** 2 + (E.az - cz) ** 2; });   // leave a few at a time, farthest first
     const ahead = new Map<string, number[]>();                              // positions on each edge+direction+lane, for gaps
     for (const c of this.cars) { const k = `${c.e}:${c.dir}:${c.lane}`; (ahead.get(k) ?? ahead.set(k, []).get(k)!).push(c.s * c.dir); }
     for (let i = this.cars.length - 1; i >= 0; i--) {
@@ -260,7 +260,7 @@ export class Streets {
       const ds = this.dest.filter((q) => Math.hypot(q.x - E.ax, q.z - E.az) < 450), tgt = ds.length ? ds[Math.floor(Math.random() * ds.length)] : null;
       this.peds.push({ e, s, dir: Math.random() < 0.5 ? 1 : -1, side: Math.random() < 0.5 ? 1 : -1, v: 1.1 + Math.random() * 0.5, wait: 0, tx: tgt?.x ?? NaN, tz: tgt?.z ?? NaN, dwell: 0, x: 0, z: 0, mode: 0, ax: 0, az: 0, ph: Math.random() * 6, col: pick(SHIRT), pants: pick(PANTS), skin: pick(SKIN), hair: pick(HAIR) });
     }
-    if (this.peds.length > wantPeds + 30) this.peds.length = wantPeds;
+    if (this.peds.length > wantPeds + 15) this.trim(this.peds, (p) => { if (p.mode) return (p.x - cx) ** 2 + (p.z - cz) ** 2; const E = this.edges[p.e]; return (E.ax - cx) ** 2 + (E.az - cz) ** 2; });
     for (let i = this.peds.length - 1; i >= 0; i--) {
       const p = this.peds[i]; p.ph += dt * (p.mode === 2 ? 1.6 : 6);
       if (p.mode) {                                                          // play, skate, swim around a spot
@@ -286,6 +286,10 @@ export class Streets {
       }
     }
     this.draw(t);
+  }
+  /** remove up to two agents a frame, the farthest from the camera, so a falling count never empties a street at once */
+  private trim<T>(a: T[], d2: (x: T) => number) {
+    for (let k = 0; k < 2 && a.length; k++) { let fi = 0, fd = -1; for (let i = 0; i < a.length; i++) { const v = d2(a[i]); if (v > fd) { fd = v; fi = i; } } a.splice(fi, 1); }
   }
   private inside(ring: [number, number][]): [number, number] {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
@@ -313,7 +317,7 @@ export class Streets {
     const hip = new THREE.Matrix4(), swing = new THREE.Matrix4(), base = new THREE.Matrix4(), tn = [0, 0];
     for (const p of this.peds) {
       let x = p.x, z = p.z, yaw = 0; const kid = p.mode === 1 && Math.sin(p.ph * 0.07) > -0.3;
-      if (!p.mode) { const E = this.edges[p.e], off = E.c <= 5 ? (E.hw + 2.6) * p.side * p.dir : 0.6 * p.side; [x, z, yaw] = this.pos(E, Math.min(E.len, Math.max(0, p.s)), off, p.dir); }
+      if (!p.mode) { const E = this.edges[p.e], off = E.c <= 5 ? (E.hw + 2.6) * p.side : 0.6 * p.side; [x, z, yaw] = this.pos(E, Math.min(E.len, Math.max(0, p.s)), off, p.dir); }   // side of travel, so it holds across segments stored either way
       else if (p.mode === 2) yaw = p.ph * 0.25 + Math.PI;                       // skaters face along their loop
       if (p.mode === 4 || p.mode === 5) yaw = p.yaw ?? 0;
       const chore = p.mode === 4 || p.mode === 5, walking = !chore && !(p.wait > 0 || p.dwell > 0) && p.mode !== 3;
@@ -345,22 +349,40 @@ export class Streets {
     for (const im of Object.values(this.fig)) { im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
     if (this.zebraDirty && this.en.city.heightData) {                         // crosswalks: bars along the street, spaced across it
       this.xings.length = 0; this.signals.length = 0;                       // rebuilt from every loaded crossing, so approaches in later tiles count
-      for (let i = 0; i < this.nodes.length; i++) {                          // a signal on the right of each street approach, facing the traffic
-        const nd = this.nodes[i]; if (!nd.sig) continue;
-        for (const ei of nd.out) {
-          const E = this.edges[ei]; if (E.c > 5 || E.len < 12) continue;
-          const away = E.a === i ? 1 : -1, ux = ((E.bx - E.ax) / E.len) * away, uz = ((E.bz - E.az) / E.len) * away, side = E.hw + 1.4;
-          this.signals.push({ x: nd.x + ux * 11 + uz * side, z: nd.z + uz * 11 - ux * side, yaw: Math.atan2(-ux, -uz) - Math.PI / 2, node: i, edge: ei });
+      const drv = (i: number) => this.nodes[i].out.filter((e) => this.edges[e].c <= 5);
+      // OSM puts a signal on the junction or on each approach a few metres short of it: find the junction (3+ streets) within 30 m
+      const junction = (i: number): number => {
+        if (drv(i).length >= 3) return i;
+        const seen = new Set([i]); let front = [{ n: i, d: 0 }];
+        while (front.length) { const nx: { n: number; d: number }[] = [];
+          for (const f of front) for (const e of drv(f.n)) { const E = this.edges[e], o = E.a === f.n ? E.b : E.a, d = f.d + E.len; if (d > 30 || seen.has(o)) continue; if (drv(o).length >= 3) return o; seen.add(o); nx.push({ n: o, d }); }
+          front = nx; }
+        return -1;
+      };
+      const sigJ = new Set<number>();
+      for (let i = 0; i < this.nodes.length; i++) if (this.nodes[i].sig) { const j = junction(i); if (j >= 0) sigJ.add(j); }
+      for (let i = 0; i < this.nodes.length; i++) if (this.nodes[i].sig && !sigJ.has(i) && junction(i) >= 0) this.nodes[i].sig = false;   // traffic stops at the junction, not at the tag
+      for (const j of sigJ) {
+        const nd = this.nodes[j];
+        nd.sig = true;
+        for (const ei of drv(j)) {
+          const E = this.edges[ei]; if (E.len < 6) continue;
+          if ((E.one === 1 && E.b !== j) || (E.one === -1 && E.a !== j)) { /* one-way leaving the junction: a crosswalk, no signal */ }
+          const away = E.a === j ? 1 : -1, ux = ((E.bx - E.ax) / E.len) * away, uz = ((E.bz - E.az) / E.len) * away, w = (E.one ? E.lanes * 3.4 : E.hw * 2) + 1;
+          this.xings.push({ x: nd.x + ux * 8, z: nd.z + uz * 8, ux, uz, w });
+          const incoming = !((E.one === 1 && E.b !== j) || (E.one === -1 && E.a !== j));
+          if (incoming) {                                                    // on the right of traffic arriving (travelling -u), arm over its lanes
+            const side = E.hw + 1.4;
+            this.signals.push({ x: nd.x + ux * 11 + uz * side, z: nd.z + uz * 11 - ux * side, yaw: Math.atan2(-uz, ux), node: j, edge: ei });
+          }
         }
       }
-      for (let i = 0; i < this.nodes.length; i++) {
-        const nd = this.nodes[i]; if (!nd.xing) continue;
-        for (const ei of nd.out) {
-          const E = this.edges[ei]; if (E.c > 5 || E.len < 10) continue;
-          const away = E.a === i ? 1 : -1, ux = ((E.bx - E.ax) / E.len) * away, uz = ((E.bz - E.az) / E.len) * away, back = nd.sig ? 8 : 0;
-          this.xings.push({ x: nd.x + ux * back, z: nd.z + uz * back, ux, uz, w: (E.one ? E.lanes * 3.4 : E.hw * 2) + 1 });
-          if (!nd.sig) break;                                                  // a mid-block crossing is one band, not one per side
-        }
+      for (let i = 0; i < this.nodes.length; i++) {                         // marked crossings away from signalled junctions: one band
+        const nd = this.nodes[i]; if (!nd.xing || sigJ.has(i)) continue;
+        let nearSig = false; for (const j of sigJ) { const J = this.nodes[j]; if ((J.x - nd.x) ** 2 + (J.z - nd.z) ** 2 < 30 * 30) { nearSig = true; break; } }
+        if (nearSig) continue;
+        const e0 = drv(i)[0]; if (e0 === undefined) continue; const E = this.edges[e0], away = E.a === i ? 1 : -1;
+        this.xings.push({ x: nd.x, z: nd.z, ux: ((E.bx - E.ax) / E.len) * away, uz: ((E.bz - E.az) / E.len) * away, w: (E.one ? E.lanes * 3.4 : E.hw * 2) + 1 });
       }
       let k = 0;
       for (const c of this.xings) {

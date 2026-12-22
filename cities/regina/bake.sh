@@ -18,5 +18,6 @@ E=$ROOT/.geo/regina/events/.venv/bin/python
 [ -x "$E" ] && "$E" -I cities/regina/bake/traffic_field.py "$OUT"
 "$V/bin/python" -I cities/regina/crime/rates.py "$OUT"
 "$V/bin/python" -I cities/regina/bake/water.py "$G" "$OUT"
+"$V/bin/python" -I cities/regina/bake/stations.py "$OUT"
 [ -s "$G/halo/recreation.json" ] && cp "$G/halo/recreation.json" "$OUT/rec.json"
 echo "regina extras done"
