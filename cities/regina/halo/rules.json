@@ -70,13 +70,13 @@
     "_why": "Owner asked (2026-12-21) to infer Jacobs border vacuums (Death and Life, ch. 14). Barriers: main-line rail and expressways (strength from the spacing of walkable crossings, full at 400 m or more), parking fields over 4,000 m2, industrial land and rail yards (full at 40,000 m2); fading over 110 m. Halo and simulated pedestrians are damped by 1 - 0.6 x vacuum. A qualitative argument, calibrated by this map: adjust here."
   },
   "sentiment": {
-    "k": 1.5,
+    "k": 0.5,
     "halo": 1.0,
     "residents": 0.35,
     "play": 0.4,
-    "crime": 0.9,
+    "crime": 1.0,
     "vacuum": 0.7,
     "traffic": 0.5,
-    "_why": "Owner's request (2026-12-22): Aggregate Social Sentiment, -100 (maximum social degradation) to +100 (utopia), from all factors the map has. Positives: halo (people gathered), residents nearby (eyes on the street), playgrounds by their eyes score. Negatives: reported crime rate (smoothed by area, never locations), border vacuums, traffic intensity. Each factor 0..1 on a log scale; score = 100*tanh(k*(sum of positives - sum of negatives)). Weights are this map's first calibration; the click card shows every factor's share."
+    "_why": "Owner's request (2026-12-22): Aggregate Social Sentiment, -100 (maximum social degradation) to +100 (utopia), from all factors the map has. Positives: halo (people gathered), residents nearby (eyes on the street), playgrounds by their eyes score. Negatives: reported crime rate (smoothed by area, never locations), border vacuums, traffic intensity. All factors in log-intensity units, log(1 + density/reference), so social density nets against crime density directly (owner, 2026-12-22: downtown's crowds should offset its reports); halo and crime weighted equally. score = 100*tanh(k*net). Weights are this map's first calibration; the click card shows every factor's share."
   }
 }

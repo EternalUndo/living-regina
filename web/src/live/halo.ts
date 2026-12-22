@@ -92,15 +92,16 @@ export const vacuumAt = (x: number, z: number) => { loadVacuum(); return at(vac,
  * Aggregate social sentiment, -100 (deepest degradation) to +100: a transparent index from every field the map holds.
  * Positives: the community halo (people gathered: congregations, organizations, libraries, events, amenities), residents
  * nearby (Jacobs's eyes), playgrounds weighted by their eyes score. Negatives: reported crime rate (smoothed by area,
- * never a location), border vacuums, traffic intensity. Each is normalised 0..1 on a log scale; score = 100 tanh(k (P - N)).
+ * never a location), border vacuums, traffic intensity. All in log-intensity units, so social density and crime density
+ * net against each other directly (downtown's crowds offset its reports); score = 100 tanh(k x net).
  * Weights come from cities/regina/halo/rules.json "sentiment" (sent with env 'halo'). An index to read with its parts, not a verdict.
  */
 type W = { k: number; halo: number; residents: number; play: number; crime: number; vacuum: number; traffic: number };
-let weights: W = { k: 1.5, halo: 1.0, residents: 0.35, play: 0.4, crime: 0.9, vacuum: 0.7, traffic: 0.5 };
+let weights: W = { k: 0.5, halo: 1.0, residents: 0.35, play: 0.4, crime: 1.0, vacuum: 0.7, traffic: 0.5 };
 const raw = new Float32Array(N * N), crimeG = new Float32Array(N * N), trafG = new Float32Array(N * N), playG = new Float32Array(N * N);
 const sdata = new Uint8Array(N * N), stex = new THREE.DataTexture(sdata, N, N, THREE.RedFormat, THREE.UnsignedByteType);
 stex.magFilter = stex.minFilter = THREE.LinearFilter; stex.needsUpdate = true; U.uSentTex.value = stex;
-let inputs = false, sentimentDirty = true;
+let inputs = false, sentimentDirty = true, crimeMid = 0;
 function splat(cells: [number, number, number][], cell: number, into: Float32Array, max = false) {
   const px = w / N, pz = h / N, rr = Math.max(1, Math.ceil(cell / px / 2));   // cover the whole cell: a 100 m cell is about 2 pixels
   for (const [x, n, v] of cells) {
@@ -112,7 +113,9 @@ function loadSentimentInputs() {
   if (inputs) return; inputs = true;
   const j = (u: string) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   Promise.all([j('/city/crime.json'), j('/city/traffic.json'), j('/city/rec.json')]).then(([c, t, r]) => {
-    if (c) splat(c.cells.map((q: number[]) => [q[0], q[1], q[2]] as [number, number, number]), c.cell, crimeG);
+    if (c) { splat(c.cells.map((q: number[]) => [q[0], q[1], q[2]] as [number, number, number]), c.cell, crimeG);
+      // Regina's typical level: the median over populated cells, so crime is read against the city, not against zero
+      crimeMid = NaN; }
     if (t) splat(t.cells, t.cell, trafG);
     if (r) { const S = 150, px = w / N, k2 = -1 / (2 * S * S), R = Math.ceil((3 * S) / px);
       for (const g of r.playgrounds ?? []) { if (g.access && g.access !== 'yes') continue; const cx = (toX(g.lon) - x0) / px, cz = (toZ(g.lat) - z0) / (h / N), v = (g.eyes ?? 0.5) * (g.kids_peak ?? 8);
@@ -122,14 +125,22 @@ function loadSentimentInputs() {
   });
   loadPopulation(); loadVacuum();
 }
-const nl = (v: number, ref: number, top: number) => Math.min(1, Math.log1p(Math.max(0, v) / ref) / Math.log1p(top / ref));
+// every factor in the same units, log intensity: social density nets against crime density directly (owner, 2026-12-22)
+const lg = (v: number, ref: number) => Math.log1p(Math.max(0, v) / ref);
+function typicalCrime() {                                                     // once crime and residents are both in
+  if (!Number.isNaN(crimeMid)) return;
+  const v: number[] = []; for (let i = 0; i < N * N; i += 3) if (crimeG[i] > 0 && psum[i] > 20) v.push(lg(crimeG[i], 40));
+  if (v.length < 500) return; v.sort((a, b) => a - b); crimeMid = v[v.length >> 1]; sentimentDirty = true;
+}
 function parts(i: number) {
-  return { halo: nl(raw[i], 60, 6000), residents: nl(psum[i], 120, 1500), play: nl(playG[i], 2, 40), crime: nl(crimeG[i], 40, 600), vacuum: vac[i], traffic: nl(trafG[i], 20000, 400000) };
+  typicalCrime();
+  return { halo: lg(raw[i], 60), residents: lg(psum[i], 120), play: lg(playG[i], 2), crime: lg(crimeG[i], 40) - (Number.isNaN(crimeMid) ? 0 : crimeMid), vacuum: 2 * vac[i], traffic: lg(trafG[i], 20000) };   // crime: above (+) or below (-) Regina's typical
 }
-function score(p: ReturnType<typeof parts>) {
-  const P = weights.halo * p.halo + weights.residents * p.residents + weights.play * p.play, Nn = weights.crime * p.crime + weights.vacuum * p.vacuum + weights.traffic * p.traffic;
-  return Math.round(100 * Math.tanh(weights.k * (P - Nn)));
+/** net = sum of weighted positives minus weighted negatives, in log-intensity units; score = 100 tanh(k net) */
+function net(p: ReturnType<typeof parts>) {
+  return weights.halo * p.halo + weights.residents * p.residents + weights.play * p.play - (weights.crime * p.crime + weights.vacuum * p.vacuum + weights.traffic * p.traffic);
 }
+function score(p: ReturnType<typeof parts>) { return Math.round(100 * Math.tanh(weights.k * net(p))); }
 /** Recompute the overlay when an input changed (cheap enough to do at most every few seconds). */
 export function updateSentiment(on: boolean) {
   U.uSentOn.value = on ? 1 : 0; if (!on) return;
@@ -140,7 +151,7 @@ export function updateSentiment(on: boolean) {
 /** The score at a world point with each factor's share, for the click card. */
 export function sentimentAt(x: number, z: number) {
   const i = Math.floor(((x - x0) / w) * N), j = Math.floor(((z - z0) / h) * N); if (i < 0 || j < 0 || i >= N || j >= N) return null;
-  const p = parts(j * N + i), W_ = weights;
-  return { score: score(p), plus: [['Community halo (people gathered)', W_.halo * p.halo], ['Residents nearby (eyes on the street)', W_.residents * p.residents], ['Playgrounds and their eyes', W_.play * p.play]] as [string, number][],
-    minus: [['Reported crime rate (smoothed, by area)', W_.crime * p.crime], ['Border vacuum (Jacobs)', W_.vacuum * p.vacuum], ['Traffic intensity', W_.traffic * p.traffic]] as [string, number][] };
+  const p = parts(j * N + i), W_ = weights, k = W_.k, low = p.crime < 0;
+  return { score: score(p), net: Math.round(100 * k * net(p)), plus: [...(low ? [['Reported crime below Regina\'s typical (smoothed, by area)', -k * W_.crime * p.crime] as [string, number]] : []), ['Community halo (people gathered)', k * W_.halo * p.halo], ['Residents nearby (eyes on the street)', k * W_.residents * p.residents], ['Playgrounds and their eyes', k * W_.play * p.play]] as [string, number][],
+    minus: [['Reported crime above Regina\'s typical (smoothed, by area)', Math.max(0, k * W_.crime * p.crime)], ['Border vacuum (Jacobs)', k * W_.vacuum * p.vacuum], ['Traffic intensity', k * W_.traffic * p.traffic]] as [string, number][] };
 }
