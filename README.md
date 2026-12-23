@@ -1,3 +1,41 @@
+# Living Regina
+
+**A miniature Regina, Saskatchewan, running on the city's own open data.** Buses move where they really are, the light and
+weather are today's, Wascana Lake freezes with the temperature, and libraries, rinks and community events light up while they
+are open.
+
+**See it live: [living.breakwest.ca](https://living.breakwest.ca)**
+
+Built on [Living Boston](https://github.com/RealMithrandir/living-boston) by [Philip Anderson](https://pja.fyi) (MIT licence),
+part of [Living World](https://world.pja.fyi). Everything about Regina is in [`cities/regina`](cities/regina); the engine is
+Living Boston's, with some additions for street life, community places and density.
+
+## Privacy
+
+The site is open to anyone, so what it sends is made safe to copy ([`cities/regina/privacy.ts`](cities/regina/privacy.ts)):
+
+- Building permits on homes are shown by neighbourhood, week and price range, at an approximate point. No address, permit
+  number, contractor or owner.
+- Residents are averaged over 200 m squares, and squares with fewer than 20 people are left blank.
+- Organizations known only by a mailing address, which can be someone's home, are left out.
+- Emergency responses and street life are simulated. They are not real incidents or people.
+
+## Data
+
+City of Regina open data (Open Government Licence - Regina), Statistics Canada, Environment and Climate Change Canada, NRCan
+LiDAR, CRA charity listings, OpenStreetMap contributors (ODbL), Overture Maps, and Transit Live for bus positions. Sources,
+terms and limits are listed in [`cities/regina/registry/sources.json`](cities/regina/registry/sources.json). An independent
+project, not affiliated with the City of Regina or Regina Transit.
+
+## Run it
+
+`CITY=regina npm run bake` builds the map from the sources above, then `CITY=regina npm run build` and
+`CITY=regina npm start`. Some layers read local data files that are not in this repository; without them those layers stay empty.
+
+---
+
+*The engine's own README follows.*
+
 # Living Boston
 
 **A miniature Boston that runs on the real city's data.** Trains, buses, ships and planes move where they really are.
