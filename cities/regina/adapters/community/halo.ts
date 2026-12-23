@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { csv, defineAdapter } from '../../../../server/src/core/adapter.ts';
 import type { CityEvent, Entity, EventKind } from '../../../../shared/model.ts';
+import { opaque } from '../../privacy.ts';
 
 /**
  * The community halo: where people are gathered for community life right now, and how much it lifts the area around.
@@ -74,6 +75,7 @@ function load() {
   const orgs: Org[] = [];
   if (existsSync(ORGS)) for (const r of csv(readFileSync(ORGS, 'utf8'))) {
     const lat = +r.lat, lon = +r.lon; if (!r.lat || !Number.isFinite(lat) || r.held) continue;
+    if (/^mailing/.test(r.place_method)) continue;   // only a mailing address, which can be someone's home
     orgs.push({ bn: r.bn, name: title(r.name), w: +r.halo_weight || 1, basis: r.halo_basis, spend: Math.max(0, +r.size_spend || 0), lat, lon,
       pin: !/halo-only/.test(r.place_method), trad: r.org_type === 'service' ? (r.service_hours === 'always' ? 'always' : 'office') : tradition(r), method: r.place_method, category: r.category, url: r.source_url,
       type: r.org_type || 'congregation', hours: r.service_hours, ft: +r.staff_ft || 0, pt: +r.staff_pt || 0 });
@@ -120,10 +122,10 @@ export default defineAdapter({
       if (s > 0) pts.push([+o.lat.toFixed(5), +o.lon.toFixed(5), +s.toFixed(1)]);
       if (!o.pin) continue;
       ents.push({
-        id: `${ID}:${o.bn}`, kind: o.basis === 'faith' ? 'congregation' : 'community', source: ID, basis: 'estimated', label: o.name, lat: o.lat, lon: o.lon, t: now, expires: now + 15 * 60e3,
+        id: `${ID}:${opaque(o.bn)}`, kind: o.basis === 'faith' ? 'congregation' : 'community', source: ID, basis: 'estimated', label: o.name, lat: o.lat, lon: o.lon, t: now, expires: now + 15 * 60e3,
         props: { status: svc ? (on ? (o.trad === 'always' ? 'Open around the clock' : 'Open now (weekday hours)') : 'Closed now (weekday hours)') : on ? (mine ? `Gathered now (${slot?.[3] === 'worship' ? 'service' : slot?.[3]}, published times)` : 'Gathered now (typical hours)') : mine ? 'Between gatherings (published times)' : 'Between gatherings', weight: `×${o.w}`,
           times: mine ? mine.map(([d, f]) => `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d]} ${Math.floor(f)}:${String(Math.round((f % 1) * 60)).padStart(2, '0')}`).slice(0, 8).join(', ') : undefined,
-          size: svc ? (staff > 0 ? `about ${Math.round(people)} people served while open (${o.ft} full-time and ${o.pt} part-time staff, CRA)` : `about ${Math.round(people)} people (from spending; no staff reported, capped at ${cap})`) : `about ${Math.round(people)} regular participants (from spending)`, spending: `$${Math.round(o.spend).toLocaleString('en-CA')} a year (CRA)`, category: o.category, placed: o.method.replace(/^web-/, 'found: ').replace(/_/g, ' '), url: o.url || undefined },
+          size: svc ? (staff > 0 ? `about ${Math.round(people)} people served while open (${o.ft + o.pt < 5 ? 'fewer than 5 staff' : `${o.ft} full-time and ${o.pt} part-time staff`}, CRA)` : `about ${Math.round(people)} people (from spending; no staff reported, capped at ${cap})`) : `about ${Math.round(people)} regular participants (from spending)`, spending: o.spend >= 1e5 ? `about $${(Math.round(o.spend / 1e5) * 1e5).toLocaleString('en-CA')} a year (CRA)` : 'under $100,000 a year (CRA)', category: o.category, placed: o.method.replace(/^web-/, 'found: ').replace(/_/g, ' '), url: o.url || undefined },
       });
     }
     // library branches: their own weekly hours; people inside while open from the library's published visits
@@ -163,7 +165,7 @@ export default defineAdapter({
       const s0 = Date.parse(e.start), e0 = e.end ? Date.parse(e.end) : s0 + 1.5 * 3600e3; if (!Number.isFinite(s0) || e0 - s0 > 12 * 3600e3) continue;
       const live = s0 <= now && now < e0, soon = s0 > now && s0 - now < 3 * 3600e3;
       if (live) pts.push([o.lat, o.lon, o.w * (turnout.worship ?? 80)]);
-      if (live || soon) evs.push({ id: `${ID}:sched:${e.id}`, kind: 'worship', source: ID, title: e.title, place: o.name, lat: o.lat, lon: o.lon, t: now, start: s0, end: e0, severity: 1, basis: 'scheduled', url: (e as any).source_url, expires: e0, props: {} });
+      if (live || soon) evs.push({ id: `${ID}:sched:${opaque(String(e.id))}`, kind: 'worship', source: ID, title: e.title, place: o.name, lat: o.lat, lon: o.lon, t: now, start: s0, end: e0, severity: 1, basis: 'scheduled', url: (e as any).source_url, expires: e0, props: {} });
     }
     for (const e of events) {
       const s0 = Date.parse(e.start), e0 = e.end ? Date.parse(e.end) : s0 + 2 * 3600e3;

@@ -3,6 +3,8 @@ import { HttpError, type Adapter, type AdapterContext } from './adapter.ts';
 import type { Db } from './db.ts';
 import { Http } from './http.ts';
 import type { Store } from './store.ts';
+/** Where each source's last good result is kept. Raise the number when a source starts publishing less (privacy), so old copies are never served again. */
+const STATE = 'state:2:';
 
 /**
  * A copy that owns its strings. A title cut out of a downloaded feed can share the whole download's memory, so what a
@@ -54,7 +56,7 @@ export class Runner {
   private restore(): number {
     if (!this.slow || !this.db) return 0;
     try {
-      const k = this.db.kvGet('state:' + this.adapter.id); if (!k?.at) return 0; const now = Date.now(), live = (x: any) => !x.expires || x.expires > now; this.keep = k;
+      const k = this.db.kvGet(STATE + this.adapter.id); if (!k?.at) return 0; const now = Date.now(), live = (x: any) => !x.expires || x.expires > now; this.keep = k;
       for (const [s, l] of Object.entries<any[]>(k.ent)) this.store.setEntities(this.adapter.id, s, l.filter(live)); for (const [s, l] of Object.entries<any[]>(k.ev)) this.store.setEvents(this.adapter.id, s, l.filter(live)); for (const r of Object.values<any>(k.env)) this.store.setEnv(r);
       Object.assign(this.health, this.store.countBy(this.adapter.id), { lastSuccess: k.at, newestObservation: k.newest, state: now - k.at < this.staleAfter ? 'ok' : 'stale' }); return Math.max(0, k.at + this.adapter.intervalMs - now);
     } catch { return 0; }
@@ -71,7 +73,7 @@ export class Runner {
     let wait = a.intervalMs * (0.95 + Math.random() * 0.1), good = true;
     try {
       if (a.poll) await a.poll(this.ctx); else if (a.stream) { await a.stream(this.ctx); wait = 1000; }
-      this.ok(); if (this.slow) { this.keep.at = Date.now(); this.keep.newest = h.newestObservation; try { this.db?.kvSet('state:' + a.id, this.keep, Math.max(3 * a.intervalMs, 864e5)); } catch { /* optional */ } }
+      this.ok(); if (this.slow) { this.keep.at = Date.now(); this.keep.newest = h.newestObservation; try { this.db?.kvSet(STATE + a.id, this.keep, Math.max(3 * a.intervalMs, 864e5)); } catch { /* optional */ } }
     } catch (e: any) {
       good = false; h.failures++;
       h.error = String(e?.message ?? e).slice(0, 220);

@@ -14,7 +14,12 @@ for r in csv.DictReader(open(os.path.expanduser('~/regina-data/derived/parcel-es
     except ValueError: continue
     if res <= 0: continue
     x, n = fwd(lon, lat); k = (int(x // CELL), int(n // CELL)); grid[k] = grid.get(k, 0) + res
-cells = [[(i + 0.5) * CELL, (j + 0.5) * CELL, round(v, 1)] for (i, j), v in grid.items()]
-json.dump({'cell': CELL, 'unit': 'residents', 'source': 'Regina data store derived/parcel-estimates.csv (2021 census blocks, model v41)', 'total': round(sum(grid.values())), 'cells': cells},
+# Open to the public, so no square may describe a household: residents are summed over 200 m squares, squares under MIN people
+# are left blank, and the rest are rounded to 10 and spread evenly over the 50 m squares the page draws.
+BIG = 4; MIN = 20; big = {}
+for (i, j), v in grid.items(): big[(i // BIG, j // BIG)] = big.get((i // BIG, j // BIG), 0) + v
+kept = {k: round(v, -1) for k, v in big.items() if v >= MIN}
+cells = [[(I * BIG + a + 0.5) * CELL, (J * BIG + b + 0.5) * CELL, round(v / BIG ** 2, 2)] for (I, J), v in sorted(kept.items()) for a in range(BIG) for b in range(BIG)]
+json.dump({'cell': CELL, 'unit': 'residents', 'source': '2021 Census blocks, estimated; averaged over 200 m squares, squares under 20 people left blank', 'cells': cells},
           open(os.path.join(OUT, 'pop.json'), 'w'), separators=(',', ':'))
-print('cells', len(cells), 'residents', round(sum(grid.values())), 'max per cell', max(grid.values()))
+print('squares', len(kept), 'blank', len(big) - len(kept), 'residents shown', round(sum(kept.values())), 'of', round(sum(grid.values())))
